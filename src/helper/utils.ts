@@ -132,12 +132,22 @@ const getUrlQuery = () => {
   return query
 }
 
+const getBackendTypeFromQuery = (query: URLSearchParams): BackendType => {
+  const type = query.get('type')
+
+  if (type === 'dae' || type === 'singbox') {
+    return type
+  }
+
+  return 'clash'
+}
+
 const getBackendFromQuery = (
   query: URLSearchParams,
   host: string,
   port: string,
 ): Omit<Backend, 'uuid'> => ({
-  type: (query.get('type') === 'dae' ? 'dae' : 'clash') as BackendType,
+  type: getBackendTypeFromQuery(query),
   protocol: getProtocolFromQuery(query),
   secondaryPath: query.get('secondaryPath') || '',
   host,

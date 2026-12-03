@@ -34,7 +34,7 @@ const testNodeLatency = (proxyName: string, url: string, timeout: number) => {
 const latencyTestForSingle = async (proxyName: string, url: string, timeout: number) => {
   const now = getNowProxyNodeName(proxyName)
 
-  if (IPv6test.value) {
+  if (IPv6test.value && can('customTestUrl')) {
     try {
       IPv6Map.value[now] = (await testNodeLatency(now, IPV6_TEST_URL, 2000)) > NOT_CONNECTED
     } catch {
@@ -86,6 +86,7 @@ const setHistory = (proxyName: string, delay: number, groupName?: string) => {
 
 const TIP_KEY = 'testLatencyOneByOneWithTip'
 const limiter = pLimit(5)
+const progressiveLimiter = pLimit(10)
 
 const testLatencyOneByOneWithTip = async (
   tipName: string,
@@ -94,12 +95,13 @@ const testLatencyOneByOneWithTip = async (
   groupName?: string,
 ) => {
   const total = nodes.length
+  const runLimit = can('progressiveGroupTest') ? progressiveLimiter : limiter
   let testDone = 0
   let testFailed = 0
 
   await Promise.allSettled(
     nodes.map((name) =>
-      limiter(async () => {
+      runLimit(async () => {
         try {
           const delay = await latencyTestForSingle(
             name,
@@ -152,8 +154,20 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
   const all = (proxyNode.all ?? []).filter(isLatencyTestable)
   const url = getTestUrl(proxyGroupName)
 
+  if (can('progressiveGroupTest')) {
+    await testLatencyOneByOneWithTip(proxyGroupName, all, url, proxyGroupName)
+
+    if (proxyNode.type.toLowerCase() === PROXY_TYPE.URLTest) {
+      await driver()
+        .proxies.testGroup(proxyGroupName, url, speedtestTimeout.value)
+        .catch(() => {})
+    }
+    return
+  }
+
   if (
     speedtestMode.value === SPEEDTEST_MODE.DASHBOARD &&
+    can('customTestUrl') &&
     can('nodeLatencyTest') &&
     [PROXY_TYPE.Selector, PROXY_TYPE.LoadBalance, PROXY_TYPE.Smart].includes(
       proxyNode.type.toLowerCase() as PROXY_TYPE,
@@ -169,7 +183,7 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
 
   const timeout = Math.max(5000, speedtestTimeout.value)
 
-  if (IPv6test.value) {
+  if (IPv6test.value && can('customTestUrl')) {
     try {
       const ipv6LatencyResult = await driver().proxies.testGroup(
         proxyGroupName,
@@ -217,7 +231,24 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
 export const allProxiesLatencyTest = async () => {
   if (!can('latencyTest')) return
 
-  if (independentLatencyTest.value || !can('nodeLatencyTest')) {
+  if (can('progressiveGroupTest')) {
+    const proxyNode = Object.keys(proxyMap.value).filter(
+      (proxy) => !isProxyGroup(proxy) && isLatencyTestable(proxy),
+    )
+
+    await testLatencyOneByOneWithTip(i18n.global.t('all'), proxyNode)
+
+    await Promise.allSettled(
+      proxyGroupList.value
+        .filter((name) => proxyMap.value[name]?.type.toLowerCase() === PROXY_TYPE.URLTest)
+        .map((name) =>
+          driver().proxies.testGroup(name, speedtestUrlWithDefault.value, speedtestTimeout.value),
+        ),
+    )
+    return
+  }
+
+  if (!can('customTestUrl') || independentLatencyTest.value || !can('nodeLatencyTest')) {
     const limit = pLimit(3)
 
     return await Promise.all(

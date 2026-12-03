@@ -24,10 +24,6 @@ Browser support
 
 You can download the zashboard files here:
 
-> [!WARNING]
-> Support for sing-box has been removed. [Learn more about this
-> decision](./docs/sing-box-deprecation.md).
-
 release:
 
 - [dist.zip](https://github.com/legibet/zashboard/releases/latest/download/dist.zip) – Includes better font-loading experience.

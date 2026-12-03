@@ -41,6 +41,8 @@ const initEvents = () => {
 
   events = subscribe((kind) => {
     if (kind === 'generation.changed') scheduleRefresh()
+    if (kind === 'proxies.changed') fetchProxies().catch(() => {})
+    if (kind === 'config.changed') fetchConfigs().catch(() => {})
   })
 }
 

@@ -7,13 +7,18 @@ import { sourceIPLabelList } from './settings'
 
 type LegacyBackend = Omit<Partial<Backend>, 'type'> & { type?: string; singboxChannel?: unknown }
 
+const VALID_BACKEND_TYPES = new Set(['clash', 'dae', 'singbox'])
+
 const isLegacyBackend = (item: LegacyBackend) =>
-  !item.type || 'singboxChannel' in item || item.type === 'singbox'
+  !item.type || !VALID_BACKEND_TYPES.has(item.type) || 'singboxChannel' in item
 
 const migrateBackendList = (list: LegacyBackend[]): Backend[] =>
-  list
-    .filter((item) => item.type !== 'singbox')
-    .map((item) => ({ ...(omit(item, 'singboxChannel') as Backend), type: 'clash' }))
+  list.map((item) => ({
+    ...(omit(item, 'singboxChannel') as Backend),
+    type: (item.type && VALID_BACKEND_TYPES.has(item.type)
+      ? item.type
+      : 'clash') as Backend['type'],
+  }))
 
 export const backendList = useStorage<Backend[]>('setup/api-list', [])
 

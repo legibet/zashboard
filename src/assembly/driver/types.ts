@@ -100,6 +100,7 @@ export interface SystemDriver {
     authenticate?: boolean,
   ): Promise<ProbeResult>
   fetchVersion(): Promise<string>
+  fetchStartedAt?(): Promise<number>
   upgradeCore(channel: 'release' | 'alpha' | 'auto'): Promise<void>
   restartCore(): Promise<void>
   upgradeUI(): Promise<void>
@@ -151,6 +152,7 @@ export interface ConfigDriver {
 
 export interface LogsDriver {
   subscribe(level: string, onBatch: (logs: Log[]) => void): Subscription
+  clear?(): Promise<void>
 }
 
 export interface ConnectionsDriver {

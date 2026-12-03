@@ -1,4 +1,4 @@
-import { initLogs, isPaused, logLevel, logs, supportedLogLevels } from '@/assembly/logs'
+import { clearLogs, initLogs, isPaused, logLevel, logs, supportedLogLevels } from '@/assembly/logs'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { useTooltip } from '@/composables/use-tooltip'
 import { LIST_DISPLAY_STYLE, LOG_LEVEL, SEARCH_HISTORY_LIMIT } from '@/constant'
@@ -235,7 +235,7 @@ export default defineComponent({
           </button>
           <button
             class="btn btn-circle btn-sm"
-            onClick={() => (logs.value = [])}
+            onClick={clearLogs}
           >
             <XMarkIcon class="h-4 w-4" />
           </button>

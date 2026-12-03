@@ -5,6 +5,7 @@ import { daeCapabilities } from './capabilities'
 
 export enum Core {
   Mihomo = 'mihomo',
+  SingBox = 'sing-box',
   Honk = 'honk',
   Dae = 'dae',
   Unknown = 'unknown',
@@ -17,7 +18,9 @@ export const resetCore = () => {
 }
 
 const isNonMihomoCore = computed(
-  () => core.value === Core.Honk && activeBackend.value?.type !== 'dae',
+  () =>
+    activeBackend.value?.type === 'clash' &&
+    (core.value === Core.Honk || core.value === Core.SingBox),
 )
 
 const isForkCoreOverride = computed(() => isNonMihomoCore.value && displayAllFeatures.value)
@@ -36,7 +39,11 @@ export type Cap =
   | 'coreUpdateCheck'
   | 'configPatch'
   | 'traceLogLevel'
+  | 'extraLogLevels'
   | 'silentLogLevel'
+  | 'rules'
+  | 'startedAt'
+  | 'disconnectOnModeChange'
   | 'runtimeStats'
   | 'latencyTest'
   | 'proxyProviderUpdate'
@@ -49,6 +56,7 @@ export type Cap =
   | 'connectionsFilterClose'
   | 'customTestUrl'
   | 'nodeLatencyTest'
+  | 'progressiveGroupTest'
   | 'metricsHistory'
   | 'backendEvents'
   | 'flows'
@@ -70,13 +78,14 @@ type Caps = Partial<Record<Cap, boolean>>
 
 const clashCaps = computed<Caps>(() => {
   const mihomo = core.value === Core.Mihomo
+  const singbox = core.value === Core.SingBox
   const honk = core.value === Core.Honk
   const mihomoOrForkCore = mihomo || isForkCoreOverride.value
 
   return {
     coreUpgrade: mihomoOrForkCore,
     coreRestart: mihomoOrForkCore,
-    dashboardUpgrade: mihomoOrForkCore,
+    dashboardUpgrade: mihomo || singbox || isForkCoreOverride.value,
     reloadConfigs: mihomoOrForkCore,
     updateConfigs: mihomoOrForkCore,
     updateGeoDatabase: mihomoOrForkCore,
@@ -85,11 +94,14 @@ const clashCaps = computed<Caps>(() => {
     coreUpdateCheck: mihomo,
     configPatch: mihomo,
 
-    traceLogLevel: honk,
-    silentLogLevel: mihomo,
+    traceLogLevel: honk || singbox,
+    extraLogLevels: singbox,
+    silentLogLevel: mihomo || singbox,
+    disconnectOnModeChange: singbox,
 
     runtimeStats: honk,
 
+    rules: true,
     latencyTest: true,
     proxyProviderUpdate: true,
     proxyProviderHealthCheck: true,
@@ -103,6 +115,19 @@ const clashCaps = computed<Caps>(() => {
   }
 })
 
+const singboxCaps: Caps = {
+  traceLogLevel: true,
+  extraLogLevels: true,
+  silentLogLevel: true,
+  latencyTest: true,
+  nodeLatencyTest: true,
+  progressiveGroupTest: true,
+  connectionsClose: true,
+  backendEvents: true,
+  startedAt: true,
+  disconnectOnModeChange: true,
+}
+
 const daeCaps = computed<Caps>(() => {
   const resources = daeCapabilities.value?.resources
   const settingFields = resources?.runtime_settings?.fields ?? []
@@ -115,6 +140,7 @@ const daeCaps = computed<Caps>(() => {
 
     runtimeStats: resources?.runtime_outbounds?.available === true,
 
+    rules: true,
     latencyTest: resources?.probes?.available === true,
     proxyProviderUpdate: resources?.providers?.can_refresh === true,
     flushDNSCache: resources?.dns_cache?.flush === true,
@@ -144,9 +170,11 @@ const daeCaps = computed<Caps>(() => {
   }
 })
 
-const soft = computed<Caps>(() =>
-  activeBackend.value?.type === 'dae' ? daeCaps.value : clashCaps.value,
-)
+const soft = computed<Caps>(() => {
+  if (activeBackend.value?.type === 'dae') return daeCaps.value
+  if (activeBackend.value?.type === 'singbox') return singboxCaps
+  return clashCaps.value
+})
 
 export const can = (cap: Cap): boolean => {
   if (!activeBackend.value) return false

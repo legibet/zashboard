@@ -637,6 +637,8 @@ const zhTW: LANG_MESSAGE = {
   daeGeneration: '設定代次',
   daeConfigRevision: '設定版本',
   daeMissingInputs: '缺少輸入',
+  startTime: '啟動時間',
+  singboxNotification: '{message}',
 }
 
 export default zhTW

@@ -652,6 +652,8 @@ const en = {
   daeGeneration: 'Generation',
   daeConfigRevision: 'Config revision',
   daeMissingInputs: 'Missing inputs',
+  startTime: 'Start time',
+  singboxNotification: '{message}',
 }
 
 export type LANG_MESSAGE = typeof en

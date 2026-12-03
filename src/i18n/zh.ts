@@ -637,6 +637,8 @@ const zh: LANG_MESSAGE = {
   daeGeneration: '配置代次',
   daeConfigRevision: '配置版本',
   daeMissingInputs: '缺失输入',
+  startTime: '启动时间',
+  singboxNotification: '{message}',
 }
 
 export default zh

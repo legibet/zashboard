@@ -179,6 +179,10 @@ const autoDetect = async (candidates: SetupForm[]) => {
 if (urlBackend) {
   handleSubmit(urlBackend)
 } else if (backendList.value.length === 0) {
-  autoDetect(originBackend ? [originBackend, defaultForm] : [defaultForm])
+  const candidates = originBackend
+    ? [originBackend, { ...originBackend, type: 'singbox' as BackendType }, defaultForm]
+    : [defaultForm]
+
+  autoDetect(candidates)
 }
 </script>

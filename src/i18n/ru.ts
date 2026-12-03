@@ -655,6 +655,8 @@ const ru: LANG_MESSAGE = {
   daeGeneration: 'Поколение',
   daeConfigRevision: 'Ревизия конфигурации',
   daeMissingInputs: 'Не хватает данных',
+  startTime: 'Время запуска',
+  singboxNotification: '{message}',
 }
 
 export default ru

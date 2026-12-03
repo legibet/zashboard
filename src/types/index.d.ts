@@ -1,7 +1,8 @@
 export * from './dae'
+import type { Connection as SingboxConnection } from '@/gen/daemon/started_service_pb'
 import type { DaeConnectionRawMessage } from './dae'
 
-export type BackendType = 'clash' | 'dae'
+export type BackendType = 'clash' | 'dae' | 'singbox'
 
 export type Backend = {
   type: BackendType
@@ -147,7 +148,10 @@ export type ClashConnectionRawMessage = {
   }
 }
 
-export type ConnectionRawMessage = ClashConnectionRawMessage | DaeConnectionRawMessage
+export type SingboxConnectionRawMessage = SingboxConnection
+
+export type ConnectionRawMessage =
+  ClashConnectionRawMessage | DaeConnectionRawMessage | SingboxConnectionRawMessage
 
 export type Connection = ConnectionRawMessage & {
   downloadSpeed: number

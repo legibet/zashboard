@@ -89,7 +89,12 @@ export const handlerProxySelect = async (proxyGroupName: string, proxyName: stri
   try {
     const proxyGroup = proxyMap.value[proxyGroupName]
 
-    if (proxyGroup.type.toLowerCase() === PROXY_TYPE.LoadBalance) return
+    if (
+      proxyGroup.selectable === false ||
+      proxyGroup.type.toLowerCase() === PROXY_TYPE.LoadBalance
+    ) {
+      return
+    }
     if (proxyGroup.now === proxyName) {
       await fetchProxies()
       if (proxyGroup.now === proxyName) return
