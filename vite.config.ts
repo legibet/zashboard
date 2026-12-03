@@ -8,9 +8,12 @@ import { version } from './package.json'
 
 const getGitCommitId = (): string => {
   try {
-    const commitMessage = execSync('git log -1 --pretty=%B', { encoding: 'utf8' }).trim()
+    const exactTag = execSync('git tag --points-at HEAD', { encoding: 'utf8' })
+      .split('\n')
+      .map((t) => t.trim())
+      .find((t) => t.startsWith('v'))
 
-    if (commitMessage.includes('chore(main): release')) {
+    if (exactTag) {
       return ''
     }
 
