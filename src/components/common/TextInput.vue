@@ -11,6 +11,7 @@
       :placeholder="placeholder || ''"
       :name="name || ''"
       :autocomplete="autocomplete || ''"
+      :disabled="disabled"
       :role="menus?.length ? 'combobox' : undefined"
       :aria-expanded="menus?.length ? isMenuOpen : undefined"
       :aria-controls="menus?.length ? listboxId : undefined"
@@ -25,7 +26,7 @@
       @change="emits('change', inputValue || '')"
     />
     <button
-      v-if="clearable"
+      v-if="clearable && !disabled"
       type="button"
       class="btn btn-ghost btn-circle btn-xs h-5 min-h-5 w-5 shrink-0 p-0"
       @pointerdown="menuHistoryLimit && $event.preventDefault()"
@@ -104,6 +105,7 @@ const props = defineProps<{
   menus?: string[]
   menusDeleteable?: boolean
   menuHistoryLimit?: number
+  disabled?: boolean
 }>()
 
 const inputValue = defineModel<string>()
@@ -123,7 +125,7 @@ const { close, panelStyle, remeasure } = useFloatingMenu(anchorRef, menuRef, isM
 const optionId = (index: number) => `${listboxId}-option-${index}`
 
 const openMenu = () => {
-  if (!props.menus?.length || isMenuOpen.value) return
+  if (props.disabled || !props.menus?.length || isMenuOpen.value) return
   const selectedIndex = props.menus.indexOf(inputValue.value || '')
   activeMenuIndex.value = selectedIndex >= 0 ? selectedIndex : 0
   isMenuOpen.value = true
@@ -133,6 +135,13 @@ const openMenu = () => {
       ?.scrollIntoView({ block: 'nearest' })
   })
 }
+
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) close()
+  },
+)
 
 const toggleMenu = () => (isMenuOpen.value ? close() : openMenu())
 

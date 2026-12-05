@@ -3,7 +3,10 @@
     class="flex flex-col overflow-hidden"
     data-page-swipe-ignore
   >
-    <div class="flex min-w-0 items-center gap-2 px-3 pt-2 pb-0.5">
+    <div
+      v-if="title || legend.length || showPauseButton"
+      class="flex min-w-0 items-center gap-2 px-3 pt-2 pb-0.5"
+    >
       <span class="text-base-content/70 min-w-0 flex-1 truncate text-[11px] leading-4 font-medium">
         {{ title }}
       </span>
@@ -52,15 +55,18 @@ import { getChartPointValue } from './chart-types'
 
 const props = withDefaults(
   defineProps<{
-    title: string
+    title?: string
     data: ChartSeries[]
     labelFormatter: (value: number) => string
     tooltipFormatter: (value: ChartTooltipParam[]) => string
     yAxisFloor?: number
+    xAxisMode?: 'time' | 'seconds'
     windowSeconds?: number
     showPauseButton?: boolean
   }>(),
   {
+    title: '',
+    xAxisMode: 'time',
     windowSeconds: 20,
     showPauseButton: true,
   },
@@ -82,13 +88,16 @@ const legend = computed(() =>
 )
 
 const options = computed<EChartOption>(() => {
+  const isSeconds = props.xAxisMode === 'seconds'
   const lastPoint = props.data[0]?.data.at(-1)
-  const latest = lastPoint ? getChartPointValue(lastPoint)[0] : Date.now()
+  const latest = lastPoint ? getChartPointValue(lastPoint)[0] : isSeconds ? 0 : Date.now()
 
   return {
     animationDurationUpdate: 1000,
     animationEasingUpdate: 'linear',
-    grid: { left: 42, top: 12, right: 10, bottom: 8 },
+    grid: isSeconds
+      ? { left: 46, top: 12, right: 12, bottom: 22 }
+      : { left: 42, top: 12, right: 10, bottom: 8 },
     tooltip: {
       show: true,
       trigger: 'axis',
@@ -104,15 +113,31 @@ const options = computed<EChartOption>(() => {
       },
       formatter: props.tooltipFormatter,
     },
-    xAxis: {
-      type: 'time',
-      min: latest - (props.windowSeconds - 1) * 1000,
-      max: latest - 1000,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { show: false },
-      axisLabel: { show: false },
-    },
+    xAxis: isSeconds
+      ? {
+          type: 'value',
+          min: 0,
+          max: Math.max(latest, props.windowSeconds),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: {
+            show: true,
+            color: colors.textMuted,
+            fontFamily: fontFamily.value,
+            fontSize: 9,
+            formatter: (value: number) => `${Math.round(value)} s`,
+          },
+        }
+      : {
+          type: 'time',
+          min: latest - (props.windowSeconds - 1) * 1000,
+          max: latest - 1000,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: { show: false },
+        },
     yAxis: {
       type: 'value',
       splitNumber: 3,

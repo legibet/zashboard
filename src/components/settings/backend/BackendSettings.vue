@@ -178,14 +178,29 @@
       </div>
     </template>
 
-    <template v-if="showDnsDiagnostics">
+    <template v-if="hasVisibleDiagnostics">
       <div class="settings-section-label">{{ $t('settingsSectionDiagnostics') }}</div>
       <div class="settings-grid">
         <SettingItem
           :setting-key="k.DNSQuery"
+          :when="showDnsDiagnostics"
           class="py-3"
         >
           <DnsDiagnostics />
+        </SettingItem>
+        <SettingItem
+          :setting-key="k.networkQuality"
+          :when="showSingboxNetworkQuality"
+          class="py-3"
+        >
+          <SingboxDiagnostics mode="networkQuality" />
+        </SettingItem>
+        <SettingItem
+          :setting-key="k.stunTest"
+          :when="showSingboxStun"
+          class="py-3"
+        >
+          <SingboxDiagnostics mode="stun" />
         </SettingItem>
       </div>
     </template>
@@ -205,6 +220,7 @@ import BackendSwitch from '@/components/settings/backend/BackendSwitch.vue'
 import DaeGeoDataPanel from '@/components/dae/DaeGeoDataPanel.vue'
 import DaeRuntimePanel from '@/components/dae/DaeRuntimePanel.vue'
 import DnsDiagnostics from '@/components/settings/backend/DnsDiagnostics.vue'
+import SingboxDiagnostics from '@/components/settings/backend/SingboxDiagnostics.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { backendActions } from '@/helper/backend-actions'
 import { useIsSettingVisible } from '@/composables/use-setting-visibility'
@@ -227,6 +243,8 @@ const isVisibleAllowLan = useIsSettingVisible(k.allowLan)
 const isVisibleCheckUpgrade = useIsSettingVisible(k.checkCoreUpgrade)
 const isVisibleAutoUpgrade = useIsSettingVisible(k.autoUpgradeCore)
 const isVisibleDnsQuery = useIsSettingVisible(k.DNSQuery)
+const isVisibleNetworkQuality = useIsSettingVisible(k.networkQuality)
+const isVisibleStunTest = useIsSettingVisible(k.stunTest)
 const isVisibleDaeRuntime = useIsSettingVisible(k.daeRuntime)
 const isVisibleDaeGeoData = useIsSettingVisible(k.daeGeoData)
 const canShowTunMode = computed(
@@ -262,6 +280,13 @@ const showDnsDiagnostics = computed(
     isVisibleDnsQuery.value &&
     (can('dnsQuery') || can('dnsCache') || can('dnsLog') || can('dnsRules')),
 )
+const showSingboxNetworkQuality = computed(
+  () => isVisibleNetworkQuality.value && can('singboxDiagnostics'),
+)
+const showSingboxStun = computed(() => isVisibleStunTest.value && can('singboxDiagnostics'))
+const hasVisibleDiagnostics = computed(
+  () => showDnsDiagnostics.value || showSingboxNetworkQuality.value || showSingboxStun.value,
+)
 const hasVisibleNetworkSettings = computed(
   () =>
     can('configPatch') &&
@@ -286,7 +311,7 @@ const hasVisibleItems = computed(
     hasVisibleUpgradeSettings.value ||
     showDaeRuntime.value ||
     showDaeGeoData.value ||
-    showDnsDiagnostics.value,
+    hasVisibleDiagnostics.value,
 )
 
 const handlerCheckUpgradeCoreChange = () => {

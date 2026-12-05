@@ -1,6 +1,10 @@
 import { getSingboxClient, probeSingboxChannel } from '@/api/singbox/client'
 import { subscribeSingboxStream, type StreamHandle } from '@/api/singbox/streams'
 import { resetSingboxCoreState } from '@/assembly/singbox'
+import {
+  reconcileDiagnosticOutbounds,
+  resetSingboxDiagnostics,
+} from '@/assembly/singbox-diagnostics'
 import { resetTailscaleSession } from '@/assembly/singbox-tailscale'
 import { LOG_LEVEL, PROXY_TYPE } from '@/constant'
 import {
@@ -133,6 +137,7 @@ type NodeTestWaiter = {
 
 let groups = new Map<string, Group>()
 let outbounds = new Map<string, GroupItem>()
+export const singboxOutboundTags = shallowRef<string[]>([])
 let proxyHandles: StreamHandle[] = []
 let proxySessionKey = ''
 let proxyReady: Promise<void> | null = null
@@ -225,6 +230,7 @@ const closeProxySession = () => {
   proxyReady = null
   groups = new Map()
   outbounds = new Map()
+  singboxOutboundTags.value = []
 }
 
 const ensureProxySession = () => {
@@ -262,6 +268,9 @@ const ensureProxySession = () => {
       const next = new Map<string, GroupItem>()
       for (const item of msg.outbounds) next.set(item.tag, item)
       outbounds = next
+      const tags = msg.outbounds.map((item) => item.tag)
+      singboxOutboundTags.value = tags
+      reconcileDiagnosticOutbounds(tags)
 
       if (resolved) {
         settleNodeTestWaiters()
@@ -613,6 +622,7 @@ export const singboxDriver: Driver = {
     closeProxySession()
     resetSingboxCoreState()
     resetTailscaleSession()
+    resetSingboxDiagnostics()
   },
 
   system: {

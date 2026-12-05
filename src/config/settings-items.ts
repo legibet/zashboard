@@ -117,6 +117,18 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         keywords: ['dns'],
       },
       {
+        key: `${SETTINGS_MENU_KEY.backend}.networkQuality`,
+        label: 'networkQuality',
+        section: 'settingsSectionDiagnostics',
+        keywords: ['speedtest', 'rpm', 'mensura', 'bandwidth', 'diagnostics'],
+      },
+      {
+        key: `${SETTINGS_MENU_KEY.backend}.stunTest`,
+        label: 'stunTest',
+        section: 'settingsSectionDiagnostics',
+        keywords: ['stun', 'nat', 'udp', 'diagnostics'],
+      },
+      {
         key: `${SETTINGS_MENU_KEY.backend}.ports`,
         label: 'ports',
         section: 'settingsSectionNetworkListening',
