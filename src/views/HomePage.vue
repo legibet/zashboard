@@ -138,13 +138,18 @@ const documentVisible = useDocumentVisibility()
 
 watch(
   documentVisible,
-  async () => {
+  async (_, __, onCleanup) => {
     if (!activeBackend.value || documentVisible.value !== 'visible') return
+
+    let active = true
+    onCleanup(() => {
+      active = false
+    })
 
     const uuid = activeBackend.value.uuid
 
     if (await isBackendAvailable(activeBackend.value)) return
-    if (uuid === activeUuid.value) startBackendSession()
+    if (active && uuid === activeUuid.value) startBackendSession()
   },
   {
     immediate: true,

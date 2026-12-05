@@ -228,13 +228,16 @@ const loadFlow = async () => {
   flowError.value = ''
   flowSteps.value = []
 
-  if (!flowId.value) return
+  const currentFlowId = flowId.value
+  if (!currentFlowId) return
 
   try {
-    const flow = await fetchDaeFlow(flowId.value)
+    const flow = await fetchDaeFlow(currentFlowId)
+    if (flowId.value !== currentFlowId) return
 
     flowSteps.value = flow.trace?.steps ?? []
   } catch (e) {
+    if (flowId.value !== currentFlowId) return
     flowError.value = getRequestErrorMessage(e)
   }
 }
@@ -301,7 +304,7 @@ const tabOptions = computed<SegmentOption[]>(() =>
 const sectionDefs: { id: string; keys: CONNECTIONS_TABLE_ACCESSOR_KEY[] }[] = [
   {
     id: 'basic',
-    keys: [KEY.Type, KEY.ConnectTime, KEY.Rule, KEY.Process, KEY.InboundUser],
+    keys: [KEY.Type, KEY.ConnectTime, KEY.Rule, KEY.Process, KEY.InboundUser, KEY.Protocol],
   },
   {
     id: 'sourceAndDestination',
@@ -316,7 +319,7 @@ const sectionDefs: { id: string; keys: CONNECTIONS_TABLE_ACCESSOR_KEY[] }[] = [
     ],
   },
   { id: 'traffic', keys: [KEY.Download, KEY.Upload, KEY.DlSpeed, KEY.UlSpeed] },
-  { id: 'outbound', keys: [KEY.Chains, KEY.Outbound] },
+  { id: 'outbound', keys: [KEY.Chains, KEY.Outbound, KEY.OutboundType, KEY.FromOutbound] },
 ]
 
 const sections = computed(() => {
@@ -388,6 +391,7 @@ watch(
 
     details.value = null
     getIPInfo(newIP).then((res) => {
+      if (destinationIP.value !== newIP) return
       details.value = res
     })
   },

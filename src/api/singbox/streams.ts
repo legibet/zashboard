@@ -17,7 +17,7 @@ interface ServerStreamMethod<Req extends DescMessage, Res extends DescMessage> {
 
 // Long-lived server-streaming RPCs run over grpc-websockets so they do not
 // exhaust the browser's per-host HTTP/1.1 connection limit for unary RPCs.
-const serverStream = <Req extends DescMessage, Res extends DescMessage>(
+export const serverStream = <Req extends DescMessage, Res extends DescMessage>(
   method: ServerStreamMethod<Req, Res>,
   request: MessageInitShape<Req>,
   signal: AbortSignal,
@@ -93,9 +93,10 @@ const serverStream = <Req extends DescMessage, Res extends DescMessage>(
   },
 })
 
-const runStream = <T>(
+export const runStream = <T>(
   factory: (signal: AbortSignal) => AsyncIterable<T>,
   onMessage: (msg: T) => void,
+  onError?: (err: unknown) => void,
 ): StreamHandle => {
   let controller: AbortController | null = null
   let closed = false
@@ -110,8 +111,9 @@ const runStream = <T>(
           attempt = 0
           onMessage(msg)
         }
-      } catch {
+      } catch (err) {
         if (closed) return
+        onError?.(err)
       }
       if (closed) return
       const delay = Math.min(1000 * 2 ** attempt, 15000)
@@ -131,7 +133,15 @@ const runStream = <T>(
 }
 
 export type SingboxStreamId =
-  'logs' | 'connections' | 'status' | 'groups' | 'outbounds' | 'clashMode' | 'notifications'
+  | 'logs'
+  | 'connections'
+  | 'status'
+  | 'groups'
+  | 'outbounds'
+  | 'clashMode'
+  | 'notifications'
+  | 'serviceStatus'
+  | 'tailscaleStatus'
 
 // 1 second in nanoseconds for SubscribeStatus / SubscribeConnections.
 const INTERVAL = 1_000_000_000n
@@ -146,6 +156,8 @@ const factories: Record<SingboxStreamId, (signal: AbortSignal) => AsyncIterable<
   outbounds: (signal) => serverStream(method.subscribeOutbounds, {}, signal),
   clashMode: (signal) => serverStream(method.subscribeClashMode, {}, signal),
   notifications: (signal) => serverStream(method.subscribeNotifications, {}, signal),
+  serviceStatus: (signal) => serverStream(method.subscribeServiceStatus, {}, signal),
+  tailscaleStatus: (signal) => serverStream(method.subscribeTailscaleStatus, {}, signal),
 }
 
 export const subscribeSingboxStream = <T>(

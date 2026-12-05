@@ -2,6 +2,7 @@ import { displayAllFeatures } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import { computed, ref } from 'vue'
 import { daeCapabilities } from './capabilities'
+import { apiVersion } from './singbox'
 
 export enum Core {
   Mihomo = 'mihomo',
@@ -44,6 +45,10 @@ export type Cap =
   | 'rules'
   | 'startedAt'
   | 'disconnectOnModeChange'
+  | 'logTypeFilter'
+  | 'logConnectionDetail'
+  | 'taildrop'
+  | 'singboxDiagnostics'
   | 'runtimeStats'
   | 'latencyTest'
   | 'proxyProviderUpdate'
@@ -97,6 +102,8 @@ const clashCaps = computed<Caps>(() => {
     traceLogLevel: honk || singbox,
     extraLogLevels: singbox,
     silentLogLevel: mihomo || singbox,
+    logTypeFilter: singbox,
+    logConnectionDetail: singbox,
     disconnectOnModeChange: singbox,
 
     runtimeStats: honk,
@@ -115,10 +122,12 @@ const clashCaps = computed<Caps>(() => {
   }
 })
 
-const singboxCaps: Caps = {
+const singboxCaps = computed<Caps>(() => ({
   traceLogLevel: true,
   extraLogLevels: true,
   silentLogLevel: true,
+  logTypeFilter: true,
+  logConnectionDetail: true,
   latencyTest: true,
   nodeLatencyTest: true,
   progressiveGroupTest: true,
@@ -126,7 +135,9 @@ const singboxCaps: Caps = {
   backendEvents: true,
   startedAt: true,
   disconnectOnModeChange: true,
-}
+  taildrop: apiVersion.value >= 4,
+  singboxDiagnostics: true,
+}))
 
 const daeCaps = computed<Caps>(() => {
   const resources = daeCapabilities.value?.resources
@@ -172,7 +183,7 @@ const daeCaps = computed<Caps>(() => {
 
 const soft = computed<Caps>(() => {
   if (activeBackend.value?.type === 'dae') return daeCaps.value
-  if (activeBackend.value?.type === 'singbox') return singboxCaps
+  if (activeBackend.value?.type === 'singbox') return singboxCaps.value
   return clashCaps.value
 })
 

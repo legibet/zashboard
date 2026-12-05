@@ -88,6 +88,9 @@ export interface ConnectionAccessor {
   inboundUser(connection: Connection): string
   sniffHost(connection: Connection): string
   remoteAddress(connection: Connection): string
+  protocol(connection: Connection): string
+  outboundType(connection: Connection): string
+  fromOutbound(connection: Connection): string
   isDirect(connection: Connection): boolean
   smartBlock(connection: Connection): string | undefined
 }
@@ -99,7 +102,7 @@ export interface SystemDriver {
     signal?: AbortSignal,
     authenticate?: boolean,
   ): Promise<ProbeResult>
-  fetchVersion(): Promise<string>
+  fetchVersion(): Promise<string | { version: string; apiVersion?: number }>
   fetchStartedAt?(): Promise<number>
   upgradeCore(channel: 'release' | 'alpha' | 'auto'): Promise<void>
   restartCore(): Promise<void>
@@ -151,7 +154,7 @@ export interface ConfigDriver {
 }
 
 export interface LogsDriver {
-  subscribe(level: string, onBatch: (logs: Log[]) => void): Subscription
+  subscribe(level: string, onBatch: (logs: Log[]) => void, onReset?: () => void): Subscription
   clear?(): Promise<void>
 }
 

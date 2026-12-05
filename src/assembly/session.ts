@@ -4,17 +4,20 @@ import { can } from './backend'
 import { fetchConfigs } from './config'
 import { initConnections, stopConnections } from './connections'
 import { fetchDaeRuntime } from './dae'
-import { driver } from './driver'
+import { driver, type Driver } from './driver'
 import { initLogs, stopLogs } from './logs'
 import { initSatistic, stopSatistic } from './overview'
 import { fetchProxies } from './proxies'
 import { fetchRules } from './rules'
-import { probeActiveBackend } from './version'
+import { initSingboxCoreState } from './singbox'
+import { cancelActiveProbe, probeActiveBackend } from './version'
 
 const EVENT_DEBOUNCE = 400
 
 let events: { close: () => void } | undefined
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let activeDriver: Driver | undefined
+let sessionSeq = 0
 
 const scheduleRefresh = () => {
   clearTimeout(refreshTimer)
@@ -47,11 +50,15 @@ const initEvents = () => {
 }
 
 export const startBackendSession = async () => {
+  const seq = ++sessionSeq
+
   stopConnections()
   stopLogs()
   stopSatistic()
   stopEvents()
-  driver().reset?.()
+  activeDriver?.reset?.()
+  activeDriver = activeBackend.value ? driver() : undefined
+  activeDriver?.reset?.()
 
   if (!activeBackend.value) {
     probeActiveBackend()
@@ -59,6 +66,8 @@ export const startBackendSession = async () => {
   }
 
   await probeActiveBackend().catch(() => {})
+
+  if (seq !== sessionSeq || !activeBackend.value) return
 
   fetchConfigs()
   fetchProxies()
@@ -70,7 +79,21 @@ export const startBackendSession = async () => {
 
   if (activeBackend.value.type === 'dae') {
     fetchDaeRuntime().catch(() => {})
+  } else if (activeBackend.value.type === 'singbox') {
+    initSingboxCoreState().catch(() => {})
   }
 }
 
-watch(activeBackend, startBackendSession, { immediate: true })
+export const stopBackendSession = () => {
+  sessionSeq += 1
+  cancelActiveProbe()
+  stopConnections()
+  stopLogs()
+  stopSatistic()
+  stopEvents()
+  activeDriver?.reset?.()
+  activeDriver = undefined
+}
+
+export const initBackendSession = () =>
+  watch(activeBackend, startBackendSession, { immediate: true })

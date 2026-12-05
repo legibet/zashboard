@@ -1,5 +1,6 @@
 import { getSingboxClient, probeSingboxChannel } from '@/api/singbox/client'
 import { subscribeSingboxStream, type StreamHandle } from '@/api/singbox/streams'
+import { resetSingboxCoreState } from '@/assembly/singbox'
 import { LOG_LEVEL, PROXY_TYPE } from '@/constant'
 import {
   ConnectionEventType,
@@ -423,6 +424,9 @@ const accessor: ConnectionAccessor = {
   },
   sniffHost: (connection) => asSingbox(connection).domain,
   remoteAddress: (connection) => asSingbox(connection).destination,
+  protocol: (connection) => asSingbox(connection).protocol,
+  outboundType: (connection) => asSingbox(connection).outboundType,
+  fromOutbound: (connection) => asSingbox(connection).fromOutbound,
   isDirect: (connection) => asSingbox(connection).outboundType.toLowerCase() === PROXY_TYPE.Direct,
   smartBlock: () => undefined,
 }
@@ -606,6 +610,7 @@ export const singboxDriver: Driver = {
   reset: () => {
     closeStatusStream()
     closeProxySession()
+    resetSingboxCoreState()
   },
 
   system: {
@@ -614,7 +619,10 @@ export const singboxDriver: Driver = {
       const client = getSingboxClient()
       if (!client) return 'sing-box'
       const res = await client.getVersion({})
-      return res.version.includes('sing-box') ? res.version : `sing-box ${res.version}`
+      return {
+        version: res.version.includes('sing-box') ? res.version : `sing-box ${res.version}`,
+        apiVersion: res.apiVersion,
+      }
     },
     fetchStartedAt: async () => {
       const client = getSingboxClient()
@@ -723,9 +731,10 @@ export const singboxDriver: Driver = {
   },
 
   logs: {
-    subscribe: (level, onBatch) => {
+    subscribe: (level, onBatch, onReset) => {
       const filter = logLevelFilter(level)
       const handle = subscribeSingboxStream<PbLog>('logs', (msg) => {
+        if (msg.reset) onReset?.()
         const batch: Log[] = []
         for (const item of msg.messages) {
           if (filter === null || (filter !== undefined && item.level > filter)) continue

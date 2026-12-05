@@ -328,7 +328,7 @@ const ru: LANG_MESSAGE = {
   pressAnyKey: 'Нажмите клавишу',
   displayAllFeatures: 'Показать все функции',
   displayAllFeaturesTip:
-    'Показать все функции, включая те, которые не поддерживаются официальной сборкой текущего ядра (honk). Если вы используете форк, поддерживающий некоторые из этих функций, вы можете попробовать их включить.',
+    'Показать все функции, включая те, которые не поддерживаются официальной сборкой текущего ядра (sing-box / honk). Если вы используете форк, поддерживающий некоторые из этих функций, вы можете попробовать их включить.',
   blurIntensity: 'Интенсивность размытия',
   scrollAnimationEffect: 'Эффект анимации прокрутки',
 
@@ -657,6 +657,15 @@ const ru: LANG_MESSAGE = {
   daeMissingInputs: 'Не хватает данных',
   startTime: 'Время запуска',
   singboxNotification: '{message}',
+  sameConnectionLogs: 'Логи этого соединения',
+  outboundType: 'Тип исходящего',
+  fromOutbound: 'От исходящего',
+  deprecatedWarning: 'Устаревшая конфигурация',
+  deprecatedIn: 'Устарело в {version}',
+  removedIn: 'Удаление в {version}',
+  ignoreDeprecatedWarnings: 'Игнорировать предупреждения об устаревании',
+  documentation: 'Документация',
+  nextWarning: 'Далее ({count})',
 }
 
 export default ru

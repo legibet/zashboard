@@ -3,7 +3,7 @@
     v-if="hasVisibleItems"
     class="text-sm"
   >
-    <template v-if="isVisibleBackendSwitch">
+    <template v-if="hasVisibleCurrentBackend">
       <div class="settings-section-label">{{ $t('settingsSectionCurrentBackend') }}</div>
       <div class="settings-grid">
         <SettingItem
@@ -32,6 +32,17 @@
             </div>
             <BackendSwitch :show-actions="false" />
           </div>
+        </SettingItem>
+        <SettingItem
+          :setting-key="k.ignoreDeprecatedWarnings"
+          :when="activeBackend?.type === 'singbox'"
+        >
+          <div class="setting-item-label">{{ $t('ignoreDeprecatedWarnings') }}</div>
+          <input
+            v-model="ignoreDeprecatedWarnings"
+            class="toggle"
+            type="checkbox"
+          />
         </SettingItem>
       </div>
     </template>
@@ -185,6 +196,7 @@
 import { can } from '@/assembly/backend'
 import { daeCapabilities } from '@/assembly/capabilities'
 import { configs, updateConfigs } from '@/assembly/config'
+import { ignoreDeprecatedWarnings } from '@/assembly/singbox'
 import { coreBrand, isCoreUpdateAvailable } from '@/assembly/version'
 import BackendVersion from '@/components/common/BackendVersion.vue'
 import SelectInput, { type SelectOption } from '@/components/common/SelectInput.vue'
@@ -207,6 +219,7 @@ import { computed } from 'vue'
 const k = BACKEND_ITEM_KEYS
 
 const isVisibleBackendSwitch = useIsSettingVisible(k.backend)
+const isVisibleIgnoreDeprecated = useIsSettingVisible(k.ignoreDeprecatedWarnings)
 const isVisiblePorts = useIsSettingVisible(k.ports)
 const isVisibleTunMode = useIsSettingVisible(k.tunMode)
 const isVisibleTunStack = useIsSettingVisible(k.tunStack)
@@ -224,6 +237,11 @@ const canShowTunStack = computed(
     !!configs.value?.tun?.stack && isVisibleTunStack.value && !activeBackend.value?.disableTunMode,
 )
 
+const hasVisibleCurrentBackend = computed(
+  () =>
+    isVisibleBackendSwitch.value ||
+    (isVisibleIgnoreDeprecated.value && activeBackend.value?.type === 'singbox'),
+)
 const hasVisibleActions = computed(() =>
   backendActions.value.some((action) => isSettingVisible(action.key)),
 )
@@ -262,7 +280,7 @@ const hasVisibleUpgradeSettings = computed(
 )
 const hasVisibleItems = computed(
   () =>
-    isVisibleBackendSwitch.value ||
+    hasVisibleCurrentBackend.value ||
     hasVisibleActions.value ||
     hasVisibleNetworkSettings.value ||
     hasVisibleUpgradeSettings.value ||

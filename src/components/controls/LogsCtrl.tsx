@@ -1,7 +1,9 @@
+import { can } from '@/assembly/backend'
 import { clearLogs, initLogs, isPaused, logLevel, logs, supportedLogLevels } from '@/assembly/logs'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { useTooltip } from '@/composables/use-tooltip'
 import { LIST_DISPLAY_STYLE, LOG_LEVEL, SEARCH_HISTORY_LIMIT } from '@/constant'
+import { stripAnsi } from '@/helper/ansi'
 import { logFilter, logFilterEnabled, logFilterRegex, logTypeFilter } from '@/store/logs'
 import { logDisplayStyle, logRetentionLimit, logSearchHistory } from '@/store/settings'
 import {
@@ -32,29 +34,41 @@ export default defineComponent({
     const logLevels = supportedLogLevels
 
     const logFilterOptions = computed(() => {
-      const types: string[] = []
-      const levels: string[] = []
+      const types = new Set<string>()
+      const levels = new Set<string>()
+      const useSingboxType = can('logTypeFilter')
 
       for (const log of logs.value) {
-        const index = log.payload.indexOf(' ')
-        const type = index === -1 ? log.payload : log.payload.slice(0, index)
+        const clean = stripAnsi(log.payload)
+        let type = ''
 
-        if (!types.includes(type)) {
-          types.push(type)
+        if (useSingboxType) {
+          let startIndex = 0
+          if (clean.startsWith('[')) {
+            const closeBracket = clean.indexOf(']')
+            if (closeBracket !== -1) startIndex = closeBracket + 2
+          }
+          const colonIndex = clean.indexOf(':', startIndex)
+          type =
+            colonIndex > startIndex
+              ? clean.slice(startIndex, colonIndex + 1)
+              : clean.slice(startIndex).split(' ')[0]
+        } else {
+          const index = clean.indexOf(' ')
+          type = index === -1 ? clean : clean.slice(0, index)
         }
 
-        if (!levels.includes(log.type)) {
-          levels.push(log.type)
-        }
+        if (type) types.add(type)
+        levels.add(log.type)
       }
 
       return {
-        levels: levels.sort((a, b) => {
+        levels: Array.from(levels).sort((a, b) => {
           const aIdx = logLevels.value.indexOf(a as LOG_LEVEL)
           const bIdx = logLevels.value.indexOf(b as LOG_LEVEL)
           return aIdx - bIdx
         }),
-        types: types.sort(),
+        types: Array.from(types).sort(),
       }
     })
 
@@ -67,7 +81,7 @@ export default defineComponent({
                 log.seq.toString().padEnd(5, ' '),
                 log.time,
                 log.type.padEnd(7, ' '),
-                log.payload,
+                stripAnsi(log.payload),
               ].join('\t'),
             )
             .join('\n'),

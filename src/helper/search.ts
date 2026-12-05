@@ -46,11 +46,11 @@ export const toSearchRegex = (filter: string): SearchMatcher | null => {
   }
 }
 
-export const getSearchTextParts = (value: string, filter: string): SearchTextPart[] => {
+export const getSearchMatchRanges = (value: string, filter: string): [number, number][] => {
   const regexes = toSearchRegexes(filter)
 
   if (!regexes || !value) {
-    return [{ text: value, matched: false }]
+    return []
   }
 
   const ranges: [number, number][] = []
@@ -75,12 +75,12 @@ export const getSearchTextParts = (value: string, filter: string): SearchTextPar
   })
 
   if (!ranges.length) {
-    return [{ text: value, matched: false }]
+    return []
   }
 
   ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
 
-  const merged = ranges.reduce<[number, number][]>((acc, range) => {
+  return ranges.reduce<[number, number][]>((acc, range) => {
     const last = acc.at(-1)
 
     if (!last || range[0] > last[1]) {
@@ -91,6 +91,14 @@ export const getSearchTextParts = (value: string, filter: string): SearchTextPar
 
     return acc
   }, [])
+}
+
+export const getSearchTextParts = (value: string, filter: string): SearchTextPart[] => {
+  const merged = getSearchMatchRanges(value, filter)
+
+  if (!merged.length) {
+    return [{ text: value, matched: false }]
+  }
 
   const parts: SearchTextPart[] = []
   let cursor = 0

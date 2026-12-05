@@ -317,7 +317,7 @@ const zhTW: LANG_MESSAGE = {
   pressAnyKey: '按下任意鍵',
   displayAllFeatures: '顯示所有功能',
   displayAllFeaturesTip:
-    '顯示所有功能，包括目前核心（honk）官方版本不支援的功能，如果您使用的 fork 版本支援其中的某些功能，可以嘗試啟用',
+    '顯示所有功能，包括目前核心（sing-box / honk）官方版本不支援的功能，如果您使用的 fork 版本支援其中的某些功能，可以嘗試啟用',
   blurIntensity: '毛玻璃強度',
   scrollAnimationEffect: '滾動動畫效果',
 
@@ -639,6 +639,15 @@ const zhTW: LANG_MESSAGE = {
   daeMissingInputs: '缺少輸入',
   startTime: '啟動時間',
   singboxNotification: '{message}',
+  sameConnectionLogs: '同連線日誌',
+  outboundType: '出站類型',
+  fromOutbound: '來源出站',
+  deprecatedWarning: '棄用設定提醒',
+  deprecatedIn: '棄用於 {version}',
+  removedIn: '計畫移除於 {version}',
+  ignoreDeprecatedWarnings: '忽略棄用告警',
+  documentation: '查看文件',
+  nextWarning: '下一條 ({count})',
 }
 
 export default zhTW

@@ -12,6 +12,7 @@ import { computed, nextTick, ref } from 'vue'
 import { can, core, Core, resetCore } from './backend'
 import { fetchCapabilities, resetCapabilities } from './capabilities'
 import { driver } from './driver'
+import { apiVersion } from './singbox'
 
 export const version = ref()
 export const isCoreUpdateAvailable = ref(false)
@@ -77,14 +78,23 @@ export const upgradeCore = (channel: 'release' | 'alpha' | 'auto') =>
 
 export const upgradeUI = () => driver().system.upgradeUI()
 
-const probeBackendVersion = async (backend: Backend) => {
+let probeGeneration = 0
+
+const probeBackendVersion = async (backend: Backend, generation: number) => {
   const startAt = Date.now()
   let versionString: string
+  let nextApiVersion = 0
 
   try {
-    versionString = await driver().system.fetchVersion()
+    const result = await driver().system.fetchVersion()
+    if (typeof result === 'string') {
+      versionString = result
+    } else {
+      versionString = result.version
+      nextApiVersion = result.apiVersion ?? 0
+    }
   } catch (e) {
-    if (activeBackend.value?.uuid === backend.uuid) {
+    if (generation === probeGeneration && activeBackend.value?.uuid === backend.uuid) {
       backendProbe.value = {
         uuid: backend.uuid,
         status: 'failed',
@@ -95,13 +105,17 @@ const probeBackendVersion = async (backend: Backend) => {
     throw e
   }
 
-  if (activeBackend.value?.uuid !== backend.uuid) return
+  if (generation !== probeGeneration || activeBackend.value?.uuid !== backend.uuid) return
 
   version.value = versionString
   core.value = detectCore(version.value)
+  if (backend.type === 'singbox') {
+    apiVersion.value = nextApiVersion
+  }
 
   if (backend.type === 'dae') {
     await fetchCapabilities()
+    if (generation !== probeGeneration || activeBackend.value?.uuid !== backend.uuid) return
   }
 
   backendProbe.value = {
@@ -111,12 +125,19 @@ const probeBackendVersion = async (backend: Backend) => {
     message: '',
   }
 
-  startedAt.value =
+  const nextStartedAt =
     can('startedAt') && driver().system.fetchStartedAt ? await driver().system.fetchStartedAt!() : 0
+
+  if (generation !== probeGeneration || activeBackend.value?.uuid !== backend.uuid) return
+
+  startedAt.value = nextStartedAt
 
   if (!can('coreUpdateCheck') || !checkUpgradeCore.value || backend.disableUpgradeCore) return
 
-  isCoreUpdateAvailable.value = await fetchIsCoreUpdateAvailable()
+  const updateAvailable = await fetchIsCoreUpdateAvailable()
+  if (generation !== probeGeneration || activeBackend.value?.uuid !== backend.uuid) return
+
+  isCoreUpdateAvailable.value = updateAvailable
 
   if (isCoreUpdateAvailable.value && autoUpgradeCore.value) {
     upgradeCore('auto').catch(() => {})
@@ -130,7 +151,14 @@ export const coreReady = async () => {
   await probe
 }
 
+export const cancelActiveProbe = () => {
+  probeGeneration += 1
+  resetCore()
+  resetCapabilities()
+}
+
 export const probeActiveBackend = () => {
+  const generation = ++probeGeneration
   const backend = activeBackend.value
 
   resetCore()
@@ -142,7 +170,7 @@ export const probeActiveBackend = () => {
     ? { uuid: backend.uuid, status: 'probing', latency: 0, message: '' }
     : undefined
 
-  probe = backend ? probeBackendVersion(backend).catch(() => {}) : Promise.resolve()
+  probe = backend ? probeBackendVersion(backend, generation).catch(() => {}) : Promise.resolve()
   return probe
 }
 

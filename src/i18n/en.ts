@@ -325,7 +325,7 @@ const en = {
   pressAnyKey: 'Press a key',
   displayAllFeatures: 'Show all features',
   displayAllFeaturesTip:
-    "Show all features, including those not supported by the official build of the current core (honk). If you're using a fork that supports some of these features, you can try enabling them.",
+    "Show all features, including those not supported by the official build of the current core (sing-box / honk). If you're using a fork that supports some of these features, you can try enabling them.",
   blurIntensity: 'Blur intensity',
   scrollAnimationEffect: 'Scroll animation effect',
 
@@ -654,6 +654,15 @@ const en = {
   daeMissingInputs: 'Missing inputs',
   startTime: 'Start time',
   singboxNotification: '{message}',
+  sameConnectionLogs: 'Same connection logs',
+  outboundType: 'Outbound type',
+  fromOutbound: 'From outbound',
+  deprecatedWarning: 'Deprecated configuration',
+  deprecatedIn: 'Deprecated in {version}',
+  removedIn: 'Scheduled removal in {version}',
+  ignoreDeprecatedWarnings: 'Ignore deprecated warnings',
+  documentation: 'Documentation',
+  nextWarning: 'Next ({count})',
 }
 
 export type LANG_MESSAGE = typeof en

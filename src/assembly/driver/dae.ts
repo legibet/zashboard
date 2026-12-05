@@ -464,6 +464,9 @@ const accessor: ConnectionAccessor = {
   inboundUser: (connection) => asDae(connection).daeRaw.ingress || '-',
   sniffHost: (connection) => asDae(connection).daeRaw.domain || '',
   remoteAddress: (connection) => asDae(connection).daeRaw.dst || '',
+  protocol: () => '',
+  outboundType: () => '',
+  fromOutbound: () => '',
   isDirect: (connection) => asDae(connection).daeRaw.outbound === 'direct',
   smartBlock: () => undefined,
 }

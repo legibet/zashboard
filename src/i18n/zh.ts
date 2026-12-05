@@ -317,7 +317,7 @@ const zh: LANG_MESSAGE = {
   pressAnyKey: '按下任意键',
   displayAllFeatures: '显示所有功能',
   displayAllFeaturesTip:
-    '显示所有功能，包括当前内核（honk）官方版本不支持的功能，如果您使用的 fork 版本支持其中的某些功能，可以尝试启用',
+    '显示所有功能，包括当前内核（sing-box / honk）官方版本不支持的功能，如果您使用的 fork 版本支持其中的某些功能，可以尝试启用',
   blurIntensity: '毛玻璃强度',
   scrollAnimationEffect: '滚动动画效果',
 
@@ -639,6 +639,15 @@ const zh: LANG_MESSAGE = {
   daeMissingInputs: '缺失输入',
   startTime: '启动时间',
   singboxNotification: '{message}',
+  sameConnectionLogs: '同连接日志',
+  outboundType: '出站类型',
+  fromOutbound: '来源出站',
+  deprecatedWarning: '弃用配置提醒',
+  deprecatedIn: '弃用于 {version}',
+  removedIn: '计划移除于 {version}',
+  ignoreDeprecatedWarnings: '忽略弃用告警',
+  documentation: '查看文档',
+  nextWarning: '下一条 ({count})',
 }
 
 export default zh

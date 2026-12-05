@@ -47,6 +47,12 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         section: 'settingsSectionCurrentBackend',
       },
       {
+        key: `${SETTINGS_MENU_KEY.backend}.ignoreDeprecatedWarnings`,
+        label: 'ignoreDeprecatedWarnings',
+        section: 'settingsSectionCurrentBackend',
+        keywords: ['sing-box', 'deprecated', 'warning'],
+      },
+      {
         key: `${SETTINGS_MENU_KEY.backend}.upgradeCore`,
         label: 'upgradeCore',
         section: 'settingsSectionCoreOperations',

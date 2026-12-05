@@ -49,6 +49,7 @@ const createSourceIPMatchers = () => {
 }
 
 let cancel: (() => void) | undefined
+let resetBuffer: (() => void) | undefined
 
 export const initLogs = () => {
   stopLogs()
@@ -62,35 +63,47 @@ export const initLogs = () => {
     pending = []
   }, 500)
 
+  const clearBuffer = () => {
+    pending = []
+    flush.cancel()
+    logs.value = []
+    seq = 1
+  }
+
   const stopWatch = watch(
     () => [sourceIPLabelList.value, activeBackend.value],
     () => (matchers = createSourceIPMatchers()),
     { deep: true },
   )
 
-  const subscription = driver().logs.subscribe(logLevel.value, (batch: Log[]) => {
-    for (const data of batch) {
-      if (isPaused.value) {
-        seq++
-        continue
+  const subscription = driver().logs.subscribe(
+    logLevel.value,
+    (batch: Log[]) => {
+      for (const data of batch) {
+        if (isPaused.value) {
+          seq++
+          continue
+        }
+
+        let payload = data.payload
+        for (const [regex, label] of matchers) {
+          payload = payload.replace(regex, label)
+        }
+
+        pending.unshift({
+          ...data,
+          payload,
+          time: dayjs().format('HH:mm:ss'),
+          seq: seq++,
+        })
       }
 
-      let payload = data.payload
-      for (const [regex, label] of matchers) {
-        payload = payload.replace(regex, label)
-      }
+      flush()
+    },
+    clearBuffer,
+  )
 
-      pending.unshift({
-        ...data,
-        payload,
-        time: dayjs().format('HH:mm:ss'),
-        seq: seq++,
-      })
-    }
-
-    flush()
-  })
-
+  resetBuffer = clearBuffer
   cancel = () => {
     stopWatch()
     flush.cancel()
@@ -99,6 +112,7 @@ export const initLogs = () => {
 }
 
 export const clearLogs = () => {
+  resetBuffer?.()
   logs.value = []
   driver()
     .logs.clear?.()
@@ -108,5 +122,6 @@ export const clearLogs = () => {
 export const stopLogs = () => {
   cancel?.()
   cancel = undefined
+  resetBuffer = undefined
   logs.value = []
 }
