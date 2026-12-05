@@ -3,6 +3,7 @@ import { activeBackend } from '@/store/setup'
 import { computed, ref } from 'vue'
 import { daeCapabilities } from './capabilities'
 import { apiVersion } from './singbox'
+import { hasTailscaleEndpoints } from './singbox-tailscale'
 
 export enum Core {
   Mihomo = 'mihomo',
@@ -47,6 +48,7 @@ export type Cap =
   | 'disconnectOnModeChange'
   | 'logTypeFilter'
   | 'logConnectionDetail'
+  | 'tailscale'
   | 'taildrop'
   | 'singboxDiagnostics'
   | 'runtimeStats'
@@ -135,6 +137,7 @@ const singboxCaps = computed<Caps>(() => ({
   backendEvents: true,
   startedAt: true,
   disconnectOnModeChange: true,
+  tailscale: hasTailscaleEndpoints.value,
   taildrop: apiVersion.value >= 4,
   singboxDiagnostics: true,
 }))

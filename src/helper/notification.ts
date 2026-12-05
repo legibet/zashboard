@@ -142,6 +142,7 @@ const setAlert = (
   params: Record<string, string>,
   type: NotificationType,
   alertKey: string,
+  plainText = false,
 ): HTMLElement | null => {
   const kind = getNotificationKind(type)
 
@@ -162,7 +163,11 @@ const setAlert = (
 
   const contentDiv = document.createElement('div')
   contentDiv.className = 'app-toast__content'
-  contentDiv.innerHTML = t(content, params)
+  if (plainText) {
+    contentDiv.textContent = content
+  } else {
+    contentDiv.innerHTML = t(content, params)
+  }
 
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
@@ -221,12 +226,14 @@ export const showNotification = ({
   key,
   type = 'alert-warning',
   timeout = 3000,
+  plainText = false,
 }: {
   content: string
   params?: Record<string, string>
   key?: string
   type?: NotificationType
   timeout?: number
+  plainText?: boolean
 }) => {
   const alertKey = key || content
 
@@ -234,14 +241,14 @@ export const showNotification = ({
     const { alert, timer } = alertMap.get(alertKey)!
     clearTimeout(timer)
 
-    const progressBar = setAlert(alert, content, params, type, alertKey)
+    const progressBar = setAlert(alert, content, params, type, alertKey, plainText)
     setTimer(alert, timeout, alertKey, progressBar)
     return
   }
 
   const alert = document.createElement('div')
 
-  const progressBar = setAlert(alert, content, params, type, alertKey)
+  const progressBar = setAlert(alert, content, params, type, alertKey, plainText)
   toastRef?.value?.insertBefore(alert, toastRef?.value?.firstChild)
   setTimer(alert, timeout, alertKey, progressBar)
 }

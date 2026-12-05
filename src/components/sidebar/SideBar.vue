@@ -31,9 +31,10 @@
 </template>
 
 <script setup lang="ts">
+import { tailscaleNavBadge } from '@/assembly/singbox-tailscale'
 import NavMenu, { type NavMenuItem } from '@/components/common/NavMenu.vue'
 import CommonSidebar from '@/components/sidebar/CommonCtrl.vue'
-import { ROUTE_ICON_MAP } from '@/constant'
+import { ROUTE_ICON_MAP, ROUTE_NAME } from '@/constant'
 import { renderRoutes } from '@/helper'
 import { isSidebarCollapsed, showStatisticsWhenSidebarCollapsed } from '@/store/settings'
 import { twMerge } from 'tailwind-merge'
@@ -60,6 +61,7 @@ const navItems = computed<NavMenuItem[]>(() =>
     label: t(r),
     icon: ROUTE_ICON_MAP[r],
     to: { name: r },
+    badge: r === ROUTE_NAME.tailscale ? tailscaleNavBadge.value : null,
   })),
 )
 

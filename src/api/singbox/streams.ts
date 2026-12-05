@@ -163,4 +163,5 @@ const factories: Record<SingboxStreamId, (signal: AbortSignal) => AsyncIterable<
 export const subscribeSingboxStream = <T>(
   id: SingboxStreamId,
   onMessage: (msg: T) => void,
-): StreamHandle => runStream(factories[id], onMessage as (msg: unknown) => void)
+  onError?: (err: unknown) => void,
+): StreamHandle => runStream(factories[id], onMessage as (msg: unknown) => void, onError)

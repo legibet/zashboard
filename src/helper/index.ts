@@ -98,6 +98,7 @@ export const renderRoutes = computed(() =>
     if (r === ROUTE_NAME.setup) return false
     if (!splitOverviewPage.value && r === ROUTE_NAME.overview) return false
     if (r === ROUTE_NAME.rules && !can('rules')) return false
+    if (r === ROUTE_NAME.tailscale && !can('tailscale')) return false
     return true
   }),
 )

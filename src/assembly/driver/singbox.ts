@@ -1,6 +1,7 @@
 import { getSingboxClient, probeSingboxChannel } from '@/api/singbox/client'
 import { subscribeSingboxStream, type StreamHandle } from '@/api/singbox/streams'
 import { resetSingboxCoreState } from '@/assembly/singbox'
+import { resetTailscaleSession } from '@/assembly/singbox-tailscale'
 import { LOG_LEVEL, PROXY_TYPE } from '@/constant'
 import {
   ConnectionEventType,
@@ -611,6 +612,7 @@ export const singboxDriver: Driver = {
     closeStatusStream()
     closeProxySession()
     resetSingboxCoreState()
+    resetTailscaleSession()
   },
 
   system: {

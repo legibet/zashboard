@@ -1,4 +1,5 @@
 import { can, type Cap } from '@/assembly/backend'
+import { tailscaleStatusLoaded } from '@/assembly/singbox-tailscale'
 import { ROUTE_NAME } from '@/constant'
 import { renderRoutes } from '@/helper'
 import { resolvePageTransition } from '@/helper/page-transition'
@@ -45,6 +46,11 @@ const childrenRouter = [
     component: RulesPage,
   },
   {
+    path: 'tailscale',
+    name: ROUTE_NAME.tailscale,
+    component: () => import('@/views/TailscalePage.vue'),
+  },
+  {
     path: 'settings',
     name: ROUTE_NAME.settings,
     component: SettingsPage,
@@ -83,19 +89,28 @@ const setTitleByName = (name: string | symbol | undefined) => {
 
 const ROUTE_CAPABILITY: Partial<Record<string, Cap>> = {
   [ROUTE_NAME.rules]: 'rules',
+  [ROUTE_NAME.tailscale]: 'tailscale',
 }
 
 router.beforeEach((to, from) => {
   resolvePageTransition(to, from)
 
   if (!activeBackend.value && to.name !== ROUTE_NAME.setup) {
-    router.push({ name: ROUTE_NAME.setup, query: to.query })
-    return
+    return { name: ROUTE_NAME.setup, query: to.query }
+  }
+
+  if (to.name === ROUTE_NAME.tailscale) {
+    if (activeBackend.value?.type !== 'singbox') {
+      return { name: ROUTE_NAME.proxies }
+    }
+    if (!tailscaleStatusLoaded.value) {
+      return
+    }
   }
 
   const requiredCap = typeof to.name === 'string' ? ROUTE_CAPABILITY[to.name] : undefined
   if (requiredCap && !can(requiredCap)) {
-    router.push({ name: ROUTE_NAME.proxies })
+    return { name: ROUTE_NAME.proxies }
   }
 })
 
@@ -109,12 +124,22 @@ watch([language, activeBackend], () => {
   })
 })
 
-watch(renderRoutes, () => {
-  const routeName = router.currentRoute.value.name
-  const requiredCap = typeof routeName === 'string' ? ROUTE_CAPABILITY[routeName] : undefined
-  if (requiredCap && !can(requiredCap)) {
-    router.push({ name: ROUTE_NAME.proxies })
-  }
-})
+watch(
+  [renderRoutes, tailscaleStatusLoaded, activeBackend, () => router.currentRoute.value.name],
+  () => {
+    const routeName = router.currentRoute.value.name
+    if (
+      routeName === ROUTE_NAME.tailscale &&
+      activeBackend.value?.type === 'singbox' &&
+      !tailscaleStatusLoaded.value
+    ) {
+      return
+    }
+    const requiredCap = typeof routeName === 'string' ? ROUTE_CAPABILITY[routeName] : undefined
+    if (requiredCap && !can(requiredCap)) {
+      router.push({ name: ROUTE_NAME.proxies })
+    }
+  },
+)
 
 export default router

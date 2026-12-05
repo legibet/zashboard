@@ -23,7 +23,7 @@
         <component
           :is="item.to ? RouterLink : 'button'"
           v-bind="bindingOf(item)"
-          class="nav-item w-full text-left"
+          class="nav-item relative w-full text-left"
           :data-nav-key="item.key"
           :aria-label="item.label"
           @click="clickHandler(item)"
@@ -41,6 +41,22 @@
           >
             {{ item.label }}
           </span>
+          <span
+            v-if="item.badge === 'alert'"
+            class="bg-warning shrink-0 rounded-full"
+            :class="collapsed ? 'absolute top-1.5 right-1.5 size-2' : 'size-2'"
+          />
+          <span
+            v-else-if="typeof item.badge === 'number' && item.badge > 0"
+            class="bg-primary text-primary-content shrink-0 rounded-full font-medium tabular-nums"
+            :class="
+              collapsed
+                ? 'absolute top-1 right-1 flex min-w-3.5 items-center justify-center px-1 text-[9px] leading-3.5'
+                : 'px-1.5 py-0.5 text-[10px] leading-none'
+            "
+          >
+            {{ item.badge > 99 ? '99+' : item.badge }}
+          </span>
         </component>
       </li>
     </ul>
@@ -57,6 +73,7 @@ import {
   GlobeAltIcon,
   HomeIcon,
   ServerIcon,
+  ShareIcon,
   Squares2X2Icon,
   SwatchIcon,
 } from '@heroicons/vue/24/outline'
@@ -69,6 +86,7 @@ export type NavMenuItem = {
   label: string
   icon: Component
   to?: RouteLocationRaw
+  badge?: number | 'alert' | null
 }
 
 const props = defineProps<{
@@ -91,6 +109,7 @@ const ICON_MOTION = new Map<Component, string>([
   [Cog6ToothIcon, 'motion-gear'],
   [CubeTransparentIcon, 'motion-cube'],
   [ServerIcon, 'motion-bounce'],
+  [ShareIcon, 'motion-pop'],
   [HomeIcon, 'motion-bounce'],
 ])
 

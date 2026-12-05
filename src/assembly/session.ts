@@ -10,6 +10,7 @@ import { initSatistic, stopSatistic } from './overview'
 import { fetchProxies } from './proxies'
 import { fetchRules } from './rules'
 import { initSingboxCoreState } from './singbox'
+import { initTailscaleSession } from './singbox-tailscale'
 import { cancelActiveProbe, probeActiveBackend } from './version'
 
 const EVENT_DEBOUNCE = 400
@@ -81,6 +82,7 @@ export const startBackendSession = async () => {
     fetchDaeRuntime().catch(() => {})
   } else if (activeBackend.value.type === 'singbox') {
     initSingboxCoreState().catch(() => {})
+    initTailscaleSession()
   }
 }
 
