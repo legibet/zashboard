@@ -342,6 +342,7 @@
 </template>
 
 <script setup lang="ts">
+import { can } from '@/assembly/backend'
 import { activeConnections } from '@/assembly/connections'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import SelectInput from '@/components/common/SelectInput.vue'
@@ -620,7 +621,7 @@ const refreshRoutes = async () => {
         language.value,
         lookupLocations,
         preferredOrigin,
-        resolveDestinationIPs,
+        can('dnsQuery') ? resolveDestinationIPs : undefined,
       )
 
       if (

@@ -1,5 +1,10 @@
 import { getSingboxClient, probeSingboxChannel } from '@/api/singbox/client'
-import { subscribeSingboxStream, type StreamHandle } from '@/api/singbox/streams'
+import {
+  runStream,
+  serverStream,
+  subscribeSingboxStream,
+  type StreamHandle,
+} from '@/api/singbox/streams'
 import { outboundTags, resetSingboxState } from '@/assembly/singbox'
 import { resetSingboxDiagnostics } from '@/assembly/singbox-diagnostics'
 import { resetTailscaleSession } from '@/assembly/singbox-tailscale'
@@ -295,15 +300,12 @@ const runNodeURLTest = (outboundTag: string, timeout: number): Promise<number> =
 
   ensureProxySession()
 
+  const client = getSingboxClient()
   const waiter = waitForNodeURLTest(outboundTag, getTagSnapshot(outboundTag), timeout)
-  const task = getSingboxClient()
-    .uRLTest({ outboundTag })
-    .then(() => waiter.promise)
-    .catch((err) => {
-      waiter.cancel()
-      throw err
-    })
+  const task = Promise.all([client.uRLTest({ outboundTag }), waiter.promise])
+    .then(([, delay]) => delay)
     .finally(() => {
+      waiter.cancel()
       if (inFlightNodeTests.get(outboundTag) === task) inFlightNodeTests.delete(outboundTag)
     })
 
@@ -402,6 +404,9 @@ const subscribeConnections = (): Stream<ConnectionsPayload> => {
   const conns = new Map<string, PbConnection>()
   let closing: string[] = []
   let pastClosed: PbConnection[] = []
+  // The server can report one close twice. Remembering the latest closes is enough: the
+  // repeat follows within a tick.
+  const closedIds = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const scheduleEmit = () => {
@@ -432,6 +437,7 @@ const subscribeConnections = (): Stream<ConnectionsPayload> => {
       if (msg.reset) {
         conns.clear()
         closing = []
+        closedIds.clear()
       }
 
       for (const event of msg.events) {
@@ -457,8 +463,10 @@ const subscribeConnections = (): Stream<ConnectionsPayload> => {
             break
           }
           case ConnectionEventType.CONNECTION_EVENT_CLOSED:
-            // The server can report one close twice, the second time after the row is gone.
-            if (!conns.has(event.id)) break
+            if (closedIds.has(event.id)) break
+            if (closedIds.size >= 1000) closedIds.clear()
+            closedIds.add(event.id)
+
             if (event.connection) {
               conns.set(event.id, event.connection)
               closing.push(event.id)
@@ -560,13 +568,17 @@ const subscribeLogs = (
   onReset?: () => void,
 ): Subscription => {
   const filter = logLevelFilter(level)
-  let handle: StreamHandle | undefined
-  let closed = false
 
-  fetchStartedAt().then((startedAt) => {
-    if (closed) return
+  // Line times count from the start of the process, which a reconnect may find restarted.
+  return runStream(
+    async function* (signal) {
+      const startedAt = await fetchStartedAt()
 
-    handle = subscribeSingboxStream(method.subscribeLog, {}, (msg) => {
+      for await (const msg of serverStream(method.subscribeLog, {}, signal)) {
+        yield { msg, startedAt }
+      }
+    },
+    ({ msg, startedAt }) => {
       if (msg.reset) onReset?.()
 
       const batch = msg.messages
@@ -574,15 +586,8 @@ const subscribeLogs = (
         .map((item) => toLog(item, startedAt))
 
       if (batch.length > 0) onBatch(batch)
-    })
-  })
-
-  return {
-    close: () => {
-      closed = true
-      handle?.close()
     },
-  }
+  )
 }
 
 // ============================================================================

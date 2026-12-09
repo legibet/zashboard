@@ -1,11 +1,12 @@
 import { serverStream } from '@/api/singbox/streams'
+import { outboundTags } from '@/assembly/singbox'
 import {
   StartedService,
   type NetworkQualityTestProgress,
   type STUNTestProgress,
 } from '@/gen/daemon/started_service_pb'
 import { getRequestErrorMessage } from '@/helper/request-error'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 export const NETWORK_QUALITY_DEFAULT_URL = 'https://mensura.cdn-apple.com/api/v1/gm/config'
 export const STUN_PRESET_SERVERS = [
@@ -59,6 +60,7 @@ const appendPoint = (points: [number, number][], x: number, y: number): [number,
 // Network Quality Test
 // ============================================================================
 
+const PHASE_IDLE = 0
 const PHASE_DOWNLOAD = 1
 const PHASE_UPLOAD = 2
 
@@ -133,13 +135,13 @@ export const startNetworkQualityTest = async () => {
 
       nqDownloading.value = download
       nqUploading.value = upload
-      if (!measuring) continue
 
       // The clock restarts when the idle latency phase hands over to the measurement.
-      const elapsedMs = Number(update.elapsedMs)
-      const elapsedSec = elapsedMs / 1000
+      if (update.phase !== PHASE_IDLE) nqElapsedMs.value = Number(update.elapsedMs)
+      if (!measuring) continue
 
-      nqElapsedMs.value = elapsedMs
+      const elapsedSec = nqElapsedMs.value / 1000
+
       if (download) {
         nqDownloadHistory.value = appendPoint(
           nqDownloadHistory.value,
@@ -215,6 +217,12 @@ export const startStunTest = async () => {
     if (stunController === controller) cancelStunTest()
   }
 }
+
+// An outbound that is no longer offered falls back to the default one.
+watch(outboundTags, (tags) => {
+  if (!tags.includes(nqOutbound.value)) nqOutbound.value = ''
+  if (!tags.includes(stunOutbound.value)) stunOutbound.value = ''
+})
 
 // ============================================================================
 // Session Teardown
