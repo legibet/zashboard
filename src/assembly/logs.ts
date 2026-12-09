@@ -1,5 +1,6 @@
 import { useStorage } from '@/composables/use-storage'
 import { LOG_LEVEL } from '@/constant'
+import { stripAnsi } from '@/helper/ansi'
 import { logRetentionLimit, sourceIPLabelList } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import type { Log, LogWithSeq } from '@/types'
@@ -48,6 +49,21 @@ const createSourceIPMatchers = () => {
   return matchers
 }
 
+// sing-box writes "[<connection id> <age>] <tag>: <message>", the bracket only on lines that
+// belong to a connection. Elsewhere the first word is the closest thing to a type.
+const describeLine = (plain: string) => {
+  if (!can('singboxLogFormat')) return { logType: plain.split(' ', 1)[0] }
+
+  const connection = /^\[(\d+) [^\]]*\] /.exec(plain)
+  const line = connection ? plain.slice(connection[0].length) : plain
+  const colon = line.indexOf(':')
+
+  return {
+    logType: colon > 0 ? line.slice(0, colon + 1) : line.split(' ', 1)[0],
+    connectionID: connection?.[1],
+  }
+}
+
 let cancel: (() => void) | undefined
 let resetBuffer: (() => void) | undefined
 
@@ -90,17 +106,25 @@ export const initLogs = () => {
           payload = payload.replace(regex, label)
         }
 
+        const plain = stripAnsi(payload)
+
         pending.unshift({
-          ...data,
+          type: data.type,
           payload,
-          time: dayjs().format('HH:mm:ss'),
+          plain,
+          ...describeLine(plain),
+          time: dayjs(data.timestamp).format('HH:mm:ss'),
           seq: seq++,
         })
       }
 
       flush()
     },
-    clearBuffer,
+    // The stream starts over with the server's buffer after a reconnect. A paused view stays
+    // as it is.
+    () => {
+      if (!isPaused.value) clearBuffer()
+    },
   )
 
   resetBuffer = clearBuffer

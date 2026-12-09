@@ -165,7 +165,14 @@ export type Log = {
   timestamp?: number
 }
 
-export type LogWithSeq = Log & { seq: number; time: string }
+export type LogWithSeq = Log & {
+  seq: number
+  time: string
+  // The payload without ANSI color codes.
+  plain: string
+  logType: string
+  connectionID?: string
+}
 
 export type DNSQuery = {
   AD: boolean

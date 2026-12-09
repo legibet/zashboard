@@ -59,15 +59,8 @@ import LogsCard from '@/components/logs/LogsCard.vue'
 import LogsTable from '@/components/logs/LogsTable.vue'
 import { usePaddingForViews } from '@/composables/use-padding-for-views'
 import { LIST_DISPLAY_STYLE } from '@/constant'
-import { stripAnsi } from '@/helper/ansi'
 import { toSearchRegex } from '@/helper/search'
-import {
-  getLogConnectionID,
-  logFilter,
-  logFilterEnabled,
-  logFilterRegex,
-  logTypeFilter,
-} from '@/store/logs'
+import { logFilter, logFilterEnabled, logFilterRegex, logTypeFilter } from '@/store/logs'
 import { logDisplayStyle } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import type { LogWithSeq } from '@/types'
@@ -87,31 +80,20 @@ const renderLogs = computed(() => {
   const searchRegex = toSearchRegex(logFilter.value)
 
   if (logFilter.value || logTypeFilter.value) {
-    result = logs.value.filter((log) => {
-      const cleanPayload = stripAnsi(log.payload)
+    const type = logTypeFilter.value
 
-      if (searchRegex && !searchRegex.testAny([cleanPayload, log.time, log.type])) {
-        return false
-      }
-
-      if (
-        logTypeFilter.value &&
-        !(cleanPayload.includes(logTypeFilter.value) || log.type === logTypeFilter.value)
-      ) {
-        return false
-      }
-
-      return true
-    })
+    result = logs.value.filter(
+      (log) =>
+        (!searchRegex || searchRegex.testAny([log.plain, log.time, log.type])) &&
+        (!type || log.logType === type || log.type === type),
+    )
   }
 
   if (logFilterEnabled.value && logFilterRegex.value) {
     const hideRegex = toSearchRegex(logFilterRegex.value)
 
     if (hideRegex) {
-      result = result.filter((log) => {
-        return !hideRegex.testAny([stripAnsi(log.payload), log.time, log.type])
-      })
+      result = result.filter((log) => !hideRegex.testAny([log.plain, log.time, log.type]))
     }
   }
 
@@ -123,12 +105,13 @@ const connectionLogsDialogVisible = ref(false)
 const connectionLogs = computed(() => {
   if (!connectionLogID.value) return []
 
-  return logs.value
-    .filter((log) => getLogConnectionID(log.payload) === connectionLogID.value)
-    .reverse()
+  return logs.value.filter((log) => log.connectionID === connectionLogID.value).reverse()
 })
 
 const handlerConnectionClick = (connectionID: string) => {
+  // The click that ends a text selection is not a request for the dialog.
+  if (window.getSelection()?.toString()) return
+
   connectionLogID.value = connectionID
   connectionLogsDialogVisible.value = true
 }

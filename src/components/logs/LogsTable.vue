@@ -11,11 +11,10 @@
 </template>
 
 <script setup lang="ts">
-import { can } from '@/assembly/backend'
 import HighlightText from '@/components/common/HighlightText.vue'
 import VirtualTable from '@/components/common/VirtualTable.vue'
 import { LOG_LEVEL } from '@/constant'
-import { getLogConnectionID, logFilter } from '@/store/logs'
+import { logFilter } from '@/store/logs'
 import type { LogWithSeq } from '@/types'
 import type { ColumnDef } from '@tanstack/vue-table'
 import { h } from 'vue'
@@ -79,26 +78,16 @@ const columns: ColumnDef<LogWithSeq>[] = [
     header: () => t('content'),
     id: 'payload',
     enableSorting: false,
-    accessorFn: (log) => log.payload,
+    accessorFn: (log) => log.plain,
     cell: ({ row }) =>
       h(HighlightText, { text: row.original.payload, filter: logFilter.value, ansi: true }),
     meta: { cellClass: 'max-w-none!' },
   },
 ]
 
-const connectionIDOf = (log: LogWithSeq) => {
-  if (!can('logConnectionDetail')) return null
-
-  return getLogConnectionID(log.payload)
-}
-
-const rowClass = (log: LogWithSeq) => (connectionIDOf(log) ? 'cursor-pointer' : undefined)
+const rowClass = (log: LogWithSeq) => (log.connectionID ? 'cursor-pointer' : undefined)
 
 const handlerRowClick = (log: LogWithSeq) => {
-  const connectionID = connectionIDOf(log)
-
-  if (connectionID) {
-    emits('connectionClick', connectionID)
-  }
+  if (log.connectionID) emits('connectionClick', log.connectionID)
 }
 </script>

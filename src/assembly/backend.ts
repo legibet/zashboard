@@ -47,8 +47,7 @@ export type Cap =
   | 'rules'
   | 'startedAt'
   | 'disconnectOnModeChange'
-  | 'logTypeFilter'
-  | 'logConnectionDetail'
+  | 'singboxLogFormat'
   | 'tailscale'
   | 'taildrop'
   | 'singboxDiagnostics'
@@ -107,8 +106,7 @@ const clashCaps = computed<Caps>(() => {
     traceLogLevel: honk || singbox,
     extraLogLevels: singbox,
     silentLogLevel: mihomo || singbox,
-    logTypeFilter: singbox,
-    logConnectionDetail: singbox,
+    singboxLogFormat: singbox,
     disconnectOnModeChange: singbox,
 
     runtimeStats: honk,
@@ -132,8 +130,7 @@ const singboxCaps = computed<Caps>(() => ({
   traceLogLevel: true,
   extraLogLevels: true,
   silentLogLevel: true,
-  logTypeFilter: true,
-  logConnectionDetail: true,
+  singboxLogFormat: true,
   latencyTest: true,
   nodeLatencyTest: true,
   progressiveGroupTest: true,

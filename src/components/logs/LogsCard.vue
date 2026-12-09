@@ -39,11 +39,10 @@
 </template>
 
 <script setup lang="ts">
-import { can } from '@/assembly/backend'
 import HighlightText from '@/components/common/HighlightText.vue'
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
 import { LOG_LEVEL } from '@/constant'
-import { getLogConnectionID, logFilter } from '@/store/logs'
+import { logFilter } from '@/store/logs'
 import type { LogWithSeq } from '@/types'
 import { computed } from 'vue'
 
@@ -56,11 +55,9 @@ const emits = defineEmits<{
   (e: 'connectionClick', connectionID: string): void
 }>()
 
-const connectionID = computed(() => {
-  if (!can('logConnectionDetail') || props.connectionDetailDisabled) return null
-
-  return getLogConnectionID(props.log.payload)
-})
+const connectionID = computed(() =>
+  props.connectionDetailDisabled ? undefined : props.log.connectionID,
+)
 
 const seqWithPadding = computed(() => {
   return props.log.seq.toString().padStart(2, '0')

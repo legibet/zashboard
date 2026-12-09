@@ -104,7 +104,7 @@ const backgroundColor = (color: Rgb, colorScheme: ThemeColorScheme) => {
 }
 
 const colorFrom256 = (value: number): Rgb | undefined => {
-  if (value < 0 || value > 255) return undefined
+  if (!(value >= 0 && value <= 255)) return undefined
   if (value < 8) return NORMAL_COLORS[value]
   if (value < 16) return BRIGHT_COLORS[value - 8]
 
@@ -215,5 +215,5 @@ export const parseAnsiText = (value: string, colorScheme: ThemeColorScheme): Ans
     segments.push({ text: value.slice(cursor), style: stateToStyle(state) })
   }
 
-  return segments.length ? segments : [{ text: value }]
+  return segments
 }

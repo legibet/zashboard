@@ -1,9 +1,8 @@
-import { can } from '@/assembly/backend'
 import { clearLogs, initLogs, isPaused, logLevel, logs, supportedLogLevels } from '@/assembly/logs'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { useTooltip } from '@/composables/use-tooltip'
 import { LIST_DISPLAY_STYLE, LOG_LEVEL, SEARCH_HISTORY_LIMIT } from '@/constant'
-import { stripAnsi } from '@/helper/ansi'
+import { downloadBlob } from '@/helper/utils'
 import { logFilter, logFilterEnabled, logFilterRegex, logTypeFilter } from '@/store/logs'
 import { logDisplayStyle, logRetentionLimit, logSearchHistory } from '@/store/settings'
 import {
@@ -36,29 +35,9 @@ export default defineComponent({
     const logFilterOptions = computed(() => {
       const types = new Set<string>()
       const levels = new Set<string>()
-      const useSingboxType = can('logTypeFilter')
 
       for (const log of logs.value) {
-        const clean = stripAnsi(log.payload)
-        let type = ''
-
-        if (useSingboxType) {
-          let startIndex = 0
-          if (clean.startsWith('[')) {
-            const closeBracket = clean.indexOf(']')
-            if (closeBracket !== -1) startIndex = closeBracket + 2
-          }
-          const colonIndex = clean.indexOf(':', startIndex)
-          type =
-            colonIndex > startIndex
-              ? clean.slice(startIndex, colonIndex + 1)
-              : clean.slice(startIndex).split(' ')[0]
-        } else {
-          const index = clean.indexOf(' ')
-          type = index === -1 ? clean : clean.slice(0, index)
-        }
-
-        if (type) types.add(type)
+        if (log.logType) types.add(log.logType)
         levels.add(log.type)
       }
 
@@ -73,29 +52,16 @@ export default defineComponent({
     })
 
     const downloadAllLogs = () => {
-      const blob = new Blob(
-        [
-          logs.value
-            .map((log) =>
-              [
-                log.seq.toString().padEnd(5, ' '),
-                log.time,
-                log.type.padEnd(7, ' '),
-                stripAnsi(log.payload),
-              ].join('\t'),
-            )
-            .join('\n'),
-        ],
-        {
-          type: 'text/plain',
-        },
+      const lines = logs.value.map((log) =>
+        [log.seq.toString().padEnd(5, ' '), log.time, log.type.padEnd(7, ' '), log.plain].join(
+          '\t',
+        ),
       )
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = dayjs().format('YYYY-MM-DD HH-mm-ss') + '.log'
-      a.click()
-      URL.revokeObjectURL(url)
+
+      downloadBlob(
+        new Blob([lines.join('\n')], { type: 'text/plain' }),
+        dayjs().format('YYYY-MM-DD HH-mm-ss') + '.log',
+      )
     }
 
     return () => {
