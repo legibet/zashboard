@@ -1,7 +1,7 @@
 import { StartedService } from '@/gen/daemon/started_service_pb'
 import type { ProbeResult } from '@/helper/connectivity'
 import { getUrlFromBackend } from '@/helper/utils'
-import { activeBackend } from '@/store/setup'
+import { activeBackend, requestBackendCredentials } from '@/store/setup'
 import type { Backend } from '@/types'
 import {
   Code,
@@ -19,29 +19,42 @@ const authInterceptor = (secret: string): Interceptor => {
   }
 }
 
-const createSingboxRpcClient = (baseUrl: string, secret: string): Client<typeof StartedService> =>
+const unauthorizedInterceptor: Interceptor = (next) => async (request) => {
+  try {
+    return await next(request)
+  } catch (e) {
+    if (e instanceof ConnectError && e.code === Code.Unauthenticated) requestBackendCredentials()
+    throw e
+  }
+}
+
+const createSingboxRpcClient = (
+  baseUrl: string,
+  secret: string,
+  interceptors: Interceptor[] = [],
+): Client<typeof StartedService> =>
   createClient(
     StartedService,
     createGrpcWebTransport({
       baseUrl,
-      interceptors: secret ? [authInterceptor(secret)] : [],
+      interceptors: [authInterceptor(secret), ...interceptors],
     }),
   )
 
 let current: { key: string; client: Client<typeof StartedService> } | null = null
 
-export const getSingboxClient = (): Client<typeof StartedService> | null => {
+export const getSingboxClient = (): Client<typeof StartedService> => {
   const backend = activeBackend.value
-  if (!backend || backend.type !== 'singbox') {
-    current = null
-    return null
-  }
+  if (backend?.type !== 'singbox') throw new Error('sing-box backend unavailable')
 
   const baseUrl = getUrlFromBackend(backend)
   const key = `${backend.uuid}|${baseUrl}|${backend.password}`
   if (current?.key === key) return current.client
 
-  current = { key, client: createSingboxRpcClient(baseUrl, backend.password) }
+  current = {
+    key,
+    client: createSingboxRpcClient(baseUrl, backend.password, [unauthorizedInterceptor]),
+  }
   return current.client
 }
 

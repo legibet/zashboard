@@ -1,28 +1,19 @@
 import { getSingboxClient, probeSingboxChannel } from '@/api/singbox/client'
 import { subscribeSingboxStream, type StreamHandle } from '@/api/singbox/streams'
-import { resetSingboxCoreState } from '@/assembly/singbox'
-import {
-  reconcileDiagnosticOutbounds,
-  resetSingboxDiagnostics,
-} from '@/assembly/singbox-diagnostics'
+import { outboundTags, resetSingboxState } from '@/assembly/singbox'
+import { resetSingboxDiagnostics } from '@/assembly/singbox-diagnostics'
 import { resetTailscaleSession } from '@/assembly/singbox-tailscale'
 import { LOG_LEVEL, PROXY_TYPE } from '@/constant'
 import {
   ConnectionEventType,
   LogLevel as PbLogLevel,
-  type ClashMode,
-  type ConnectionEvents,
+  StartedService,
   type Group,
   type GroupItem,
-  type Groups,
-  type NotificationEvent,
-  type OutboundList,
   type Connection as PbConnection,
-  type Log as PbLog,
+  type Log_Message as PbLogMessage,
   type Status,
 } from '@/gen/daemon/started_service_pb'
-import { dismissNotification, showNotification } from '@/helper/notification'
-import { activeBackend } from '@/store/setup'
 import type { Config, Connection, Log, Proxy } from '@/types'
 import { shallowRef } from 'vue'
 import type {
@@ -35,6 +26,14 @@ import type {
   Subscription,
   TrafficSample,
 } from './types'
+
+const { method } = StartedService
+
+// Interval of SubscribeStatus and SubscribeConnections: 1 second, in nanoseconds.
+const INTERVAL = 1_000_000_000n
+
+const unsupported = (feature: string) =>
+  Promise.reject(new Error(`sing-box: ${feature} unsupported`))
 
 const emptyConfig = (): Config => ({
   port: 0,
@@ -54,14 +53,6 @@ const emptyConfig = (): Config => ({
     stack: '',
   },
 })
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 
 // ============================================================================
 // Shared SubscribeStatus fan-out (memory + traffic)
@@ -87,10 +78,14 @@ const subscribeStatus = <T>(map: (status: Status) => T): Stream<T> => {
 
   statusListeners.add(listener)
   if (!statusHandle) {
-    statusHandle = subscribeSingboxStream<Status>('status', (status) => {
-      latestStatus = status
-      statusListeners.forEach((fn) => fn(status))
-    })
+    statusHandle = subscribeSingboxStream(
+      method.subscribeStatus,
+      { interval: INTERVAL },
+      (status) => {
+        latestStatus = status
+        statusListeners.forEach((fn) => fn(status))
+      },
+    )
   }
   if (latestStatus) listener(latestStatus)
 
@@ -137,10 +132,7 @@ type NodeTestWaiter = {
 
 let groups = new Map<string, Group>()
 let outbounds = new Map<string, GroupItem>()
-export const singboxOutboundTags = shallowRef<string[]>([])
 let proxyHandles: StreamHandle[] = []
-let proxySessionKey = ''
-let proxyReady: Promise<void> | null = null
 let onProxiesChanged: (() => void) | null = null
 const nodeTestWaiters = new Set<NodeTestWaiter>()
 const inFlightNodeTests = new Map<string, Promise<number>>()
@@ -226,56 +218,29 @@ const closeProxySession = () => {
   proxyHandles.forEach((h) => h.close())
   proxyHandles = []
   rejectAllNodeTestWaiters(new Error('sing-box proxy stream closed'))
-  proxySessionKey = ''
-  proxyReady = null
   groups = new Map()
   outbounds = new Map()
-  singboxOutboundTags.value = []
 }
 
+// Groups and outbounds arrive as full snapshots, pushed again whenever a URL test or a
+// selection changes them. Each push settles pending node tests and asks for a refetch.
 const ensureProxySession = () => {
-  const backend = activeBackend.value
-  if (!backend || backend.type !== 'singbox') {
-    closeProxySession()
-    return
+  if (proxyHandles.length > 0) return
+
+  const onSnapshot = () => {
+    settleNodeTestWaiters()
+    onProxiesChanged?.()
   }
-  if (proxySessionKey === backend.uuid && proxyHandles.length > 0) return
-
-  closeProxySession()
-  proxySessionKey = backend.uuid
-
-  let resolveReady!: () => void
-  let resolved = false
-  proxyReady = new Promise<void>((r) => {
-    resolveReady = r
-  })
 
   proxyHandles = [
-    subscribeSingboxStream<Groups>('groups', (msg) => {
-      const next = new Map<string, Group>()
-      for (const group of msg.group) next.set(group.tag, group)
-      groups = next
-
-      if (!resolved) {
-        resolved = true
-        resolveReady()
-      } else {
-        settleNodeTestWaiters()
-        onProxiesChanged?.()
-      }
+    subscribeSingboxStream(method.subscribeGroups, {}, (msg) => {
+      groups = new Map(msg.group.map((group) => [group.tag, group]))
+      onSnapshot()
     }),
-    subscribeSingboxStream<OutboundList>('outbounds', (msg) => {
-      const next = new Map<string, GroupItem>()
-      for (const item of msg.outbounds) next.set(item.tag, item)
-      outbounds = next
-      const tags = msg.outbounds.map((item) => item.tag)
-      singboxOutboundTags.value = tags
-      reconcileDiagnosticOutbounds(tags)
-
-      if (resolved) {
-        settleNodeTestWaiters()
-        onProxiesChanged?.()
-      }
+    subscribeSingboxStream(method.subscribeOutbounds, {}, (msg) => {
+      outbounds = new Map(msg.outbounds.map((item) => [item.tag, item]))
+      outboundTags.value = msg.outbounds.map((item) => item.tag)
+      onSnapshot()
     }),
   ]
 }
@@ -321,37 +286,26 @@ const buildProxiesPayload = (): ProxiesPayload => {
   return { proxies, providers: [] }
 }
 
-// sing-box internally enforces C.TCPTimeout (5s) per URLTest plus a 250ms push throttle.
-const SINGBOX_NODE_TEST_MIN_TIMEOUT = 6500
-
-const runNodeURLTest = async (outboundTag: string, timeout: number): Promise<number> => {
+// URLTest returns at once and reports no outcome: a result only shows up as a changed delay in
+// a later snapshot, and a failed node that had no delay before changes nothing. The timeout
+// is what ends the wait for those.
+const runNodeURLTest = (outboundTag: string, timeout: number): Promise<number> => {
   const existing = inFlightNodeTests.get(outboundTag)
   if (existing) return existing
 
-  const task = (async () => {
-    ensureProxySession()
-    if (proxyReady) await proxyReady
+  ensureProxySession()
 
-    const client = getSingboxClient()
-    if (!client) throw new Error('sing-box backend unavailable')
-
-    const prev = getTagSnapshot(outboundTag)
-    const waiter = waitForNodeURLTest(
-      outboundTag,
-      prev,
-      Math.max(timeout, SINGBOX_NODE_TEST_MIN_TIMEOUT),
-    )
-
-    try {
-      await client.uRLTest({ outboundTag })
-      return await waiter.promise
-    } catch (err) {
+  const waiter = waitForNodeURLTest(outboundTag, getTagSnapshot(outboundTag), timeout)
+  const task = getSingboxClient()
+    .uRLTest({ outboundTag })
+    .then(() => waiter.promise)
+    .catch((err) => {
       waiter.cancel()
       throw err
-    } finally {
-      inFlightNodeTests.delete(outboundTag)
-    }
-  })()
+    })
+    .finally(() => {
+      if (inFlightNodeTests.get(outboundTag) === task) inFlightNodeTests.delete(outboundTag)
+    })
 
   inFlightNodeTests.set(outboundTag, task)
   return task
@@ -471,47 +425,51 @@ const subscribeConnections = (): Stream<ConnectionsPayload> => {
     }
   }
 
-  const handle = subscribeSingboxStream<ConnectionEvents>('connections', (msg) => {
-    if (msg.reset) {
-      conns.clear()
-      closing = []
-    }
-
-    for (const event of msg.events) {
-      switch (event.type) {
-        case ConnectionEventType.CONNECTION_EVENT_NEW:
-          // Only the reset frame carries closed connections: the ones the server still remembers.
-          if (!event.connection) break
-          if (event.connection.closedAt > 0n) pastClosed.push(event.connection)
-          else conns.set(event.id, event.connection)
-          break
-        case ConnectionEventType.CONNECTION_EVENT_UPDATE: {
-          // Deltas cover one INTERVAL (1s), so they double as the per-second rate.
-          const prev = conns.get(event.id)
-          if (prev) {
-            conns.set(event.id, {
-              ...prev,
-              uplink: event.uplinkDelta,
-              downlink: event.downlinkDelta,
-              uplinkTotal: prev.uplinkTotal + event.uplinkDelta,
-              downlinkTotal: prev.downlinkTotal + event.downlinkDelta,
-            })
-          }
-          break
-        }
-        case ConnectionEventType.CONNECTION_EVENT_CLOSED:
-          if (event.connection) {
-            conns.set(event.id, event.connection)
-            closing.push(event.id)
-          } else {
-            conns.delete(event.id)
-          }
-          break
+  const handle = subscribeSingboxStream(
+    method.subscribeConnections,
+    { interval: INTERVAL },
+    (msg) => {
+      if (msg.reset) {
+        conns.clear()
+        closing = []
       }
-    }
 
-    scheduleEmit()
-  })
+      for (const event of msg.events) {
+        switch (event.type) {
+          case ConnectionEventType.CONNECTION_EVENT_NEW:
+            // Only the reset frame carries closed connections: the ones the server still remembers.
+            if (!event.connection) break
+            if (event.connection.closedAt > 0n) pastClosed.push(event.connection)
+            else conns.set(event.id, event.connection)
+            break
+          case ConnectionEventType.CONNECTION_EVENT_UPDATE: {
+            // Deltas cover one INTERVAL (1s), so they double as the per-second rate.
+            const prev = conns.get(event.id)
+            if (prev) {
+              conns.set(event.id, {
+                ...prev,
+                uplink: event.uplinkDelta,
+                downlink: event.downlinkDelta,
+                uplinkTotal: prev.uplinkTotal + event.uplinkDelta,
+                downlinkTotal: prev.downlinkTotal + event.downlinkDelta,
+              })
+            }
+            break
+          }
+          case ConnectionEventType.CONNECTION_EVENT_CLOSED:
+            if (event.connection) {
+              conns.set(event.id, event.connection)
+              closing.push(event.id)
+            } else {
+              conns.delete(event.id)
+            }
+            break
+        }
+      }
+
+      scheduleEmit()
+    },
+  )
 
   return {
     data,
@@ -569,52 +527,80 @@ const logLevelFilter = (level?: string): PbLogLevel | null | undefined => {
   }
 }
 
-// ============================================================================
-// Notifications & Clash Mode Events
-// ============================================================================
+// Native lines open with "<LEVEL>[<seconds since start>] ", the level wrapped in a color code.
+// The level also arrives as its own field, and the seconds become the line's clock time.
+const LOG_PREFIX = /^(?:\x1b\[\d+m)?[A-Z]+(?:\x1b\[0m)?\[(\d+)\] /
 
-const handleNotificationEvent = (msg: NotificationEvent) => {
-  if (msg.event.case === 'send') {
-    const n = msg.event.value
-    const parts = [n.title, n.subtitle, n.body].filter(Boolean).map(escapeHtml)
-    if (!parts.length) return
-    showNotification({
-      key: `singbox:${n.identifier || `${n.typeName}:${n.typeID}`}`,
-      content: 'singboxNotification',
-      params: { message: parts.join(' — ') },
-      type: 'alert-info',
-      timeout: 5000,
-    })
-  } else if (msg.event.case === 'cancel') {
-    const c = msg.event.value
-    if (c.identifier) {
-      dismissNotification(`singbox:${c.identifier}`)
-    }
+const toLog = (item: PbLogMessage, startedAt: number): Log => {
+  const prefix = LOG_PREFIX.exec(item.message)
+
+  return {
+    type: logLevelToType(item.level),
+    payload: prefix ? item.message.slice(prefix[0].length) : item.message,
+    timestamp:
+      prefix && startedAt > 0
+        ? Math.min(startedAt + Number(prefix[1]) * 1000, Date.now())
+        : undefined,
   }
 }
+
+const fetchStartedAt = async () => {
+  try {
+    return Number((await getSingboxClient().getStartedAt({})).startedAt)
+  } catch {
+    return 0
+  }
+}
+
+const subscribeLogs = (
+  level: string,
+  onBatch: (logs: Log[]) => void,
+  onReset?: () => void,
+): Subscription => {
+  const filter = logLevelFilter(level)
+  let handle: StreamHandle | undefined
+  let closed = false
+
+  fetchStartedAt().then((startedAt) => {
+    if (closed) return
+
+    handle = subscribeSingboxStream(method.subscribeLog, {}, (msg) => {
+      if (msg.reset) onReset?.()
+
+      const batch = msg.messages
+        .filter((item) => filter === undefined || (filter !== null && item.level <= filter))
+        .map((item) => toLog(item, startedAt))
+
+      if (batch.length > 0) onBatch(batch)
+    })
+  })
+
+  return {
+    close: () => {
+      closed = true
+      handle?.close()
+    },
+  }
+}
+
+// ============================================================================
+// Events (proxy snapshots + Clash mode)
+// ============================================================================
 
 const subscribeEvents = (onEvent: (kind: string, payload: unknown) => void): Subscription => {
   onProxiesChanged = () => onEvent('proxies.changed', null)
 
+  // The first message only repeats the mode that config.fetch already returned.
   let initialModeSeen = false
-  const modeHandle = subscribeSingboxStream<ClashMode>('clashMode', (msg) => {
-    if (!initialModeSeen) {
-      initialModeSeen = true
-      return
-    }
-    onEvent('config.changed', msg.mode)
+  const modeHandle = subscribeSingboxStream(method.subscribeClashMode, {}, (msg) => {
+    if (initialModeSeen) onEvent('config.changed', msg.mode)
+    initialModeSeen = true
   })
-
-  const notificationHandle = subscribeSingboxStream<NotificationEvent>(
-    'notifications',
-    handleNotificationEvent,
-  )
 
   return {
     close: () => {
       onProxiesChanged = null
       modeHandle.close()
-      notificationHandle.close()
     },
   }
 }
@@ -629,7 +615,7 @@ export const singboxDriver: Driver = {
   reset: () => {
     closeStatusStream()
     closeProxySession()
-    resetSingboxCoreState()
+    resetSingboxState()
     resetTailscaleSession()
     resetSingboxDiagnostics()
   },
@@ -637,30 +623,19 @@ export const singboxDriver: Driver = {
   system: {
     probe: (backend, timeout, signal) => probeSingboxChannel(backend, timeout, signal),
     fetchVersion: async () => {
-      const client = getSingboxClient()
-      if (!client) return 'sing-box'
-      const res = await client.getVersion({})
+      const res = await getSingboxClient().getVersion({})
       return {
         version: res.version.includes('sing-box') ? res.version : `sing-box ${res.version}`,
         apiVersion: res.apiVersion,
       }
     },
-    fetchStartedAt: async () => {
-      const client = getSingboxClient()
-      if (!client) return 0
-      try {
-        const res = await client.getStartedAt({})
-        return Number(res.startedAt)
-      } catch {
-        return 0
-      }
-    },
-    upgradeCore: async () => {},
-    restartCore: async () => {},
-    upgradeUI: async () => {},
-    getStorage: async () => ({}),
-    setStorage: async () => {},
-    deleteStorage: async () => {},
+    fetchStartedAt,
+    upgradeCore: () => unsupported('upgradeCore'),
+    restartCore: () => unsupported('restartCore'),
+    upgradeUI: () => unsupported('upgradeUI'),
+    getStorage: () => unsupported('getStorage'),
+    setStorage: () => unsupported('setStorage'),
+    deleteStorage: () => unsupported('deleteStorage'),
   },
 
   metrics: {
@@ -675,7 +650,7 @@ export const singboxDriver: Driver = {
       subscribeStatus<MemorySample>((status) => ({
         inuse: Number(status.memory),
       })),
-    fetchRuntimeStats: async () => ({ outbounds: [] }),
+    fetchRuntimeStats: () => unsupported('fetchRuntimeStats'),
   },
 
   events: {
@@ -685,43 +660,36 @@ export const singboxDriver: Driver = {
   proxies: {
     fetch: async () => {
       ensureProxySession()
-      if (proxyReady) await proxyReady
       return buildProxiesPayload()
     },
     select: async (group, name) => {
-      const client = getSingboxClient()
-      if (!client) return
-      await client.selectOutbound({ groupTag: group, outboundTag: name })
+      await getSingboxClient().selectOutbound({ groupTag: group, outboundTag: name })
       const current = groups.get(group)
       if (current) current.selected = name
     },
-    clearFixed: async () => {},
+    clearFixed: () => Promise.resolve(),
     testNode: (name, _url, timeout) => runNodeURLTest(name, timeout),
     testProviderNode: (_provider, name, _url, timeout) => runNodeURLTest(name, timeout),
+    // Only starts the test: the group's delays arrive with a later snapshot.
     testGroup: async (group) => {
-      const client = getSingboxClient()
-      if (client) await client.uRLTest({ outboundTag: group })
-      const target = groups.get(group)
-      if (!target) return {}
-      return Object.fromEntries(target.items.map((item) => [item.tag, item.urlTestDelay]))
+      await getSingboxClient().uRLTest({ outboundTag: group })
+      return {}
     },
-    updateProvider: async () => {},
-    healthCheckProvider: async () => {},
-    fetchSmartWeights: async () => ({}),
-    flushSmartWeights: async () => {},
+    updateProvider: () => unsupported('updateProxyProvider'),
+    healthCheckProvider: () => unsupported('healthCheckProvider'),
+    fetchSmartWeights: () => Promise.resolve({}),
+    flushSmartWeights: () => unsupported('flushSmartWeights'),
   },
 
   rules: {
-    fetch: async () => ({ rules: [], providers: [] }),
-    updateProvider: async () => {},
-    toggleDisabled: async () => {},
+    fetch: () => unsupported('fetchRules'),
+    updateProvider: () => unsupported('updateRuleProvider'),
+    toggleDisabled: () => unsupported('toggleRuleDisabled'),
   },
 
   config: {
     fetch: async () => {
-      const client = getSingboxClient()
-      if (!client) return emptyConfig()
-      const status = await client.getClashModeStatus({})
+      const status = await getSingboxClient().getClashModeStatus({})
       return {
         ...emptyConfig(),
         mode: status.currentMode,
@@ -730,44 +698,21 @@ export const singboxDriver: Driver = {
       }
     },
     patch: async (cfg) => {
-      if (typeof cfg.mode === 'string') {
-        const client = getSingboxClient()
-        if (client) await client.setClashMode({ mode: cfg.mode })
-      }
+      if (typeof cfg.mode !== 'string') return unsupported('patchConfig')
+      await getSingboxClient().setClashMode({ mode: cfg.mode })
     },
-    reload: async () => {},
-    load: async () => {},
-    updateGeoData: async () => {},
-    flushFakeIP: async () => {},
-    flushDNSCache: async () => {},
-    queryDNS: async () => ({
-      AD: false,
-      CD: false,
-      RA: false,
-      RD: false,
-      TC: false,
-      status: 0,
-      Question: [],
-    }),
+    reload: () => unsupported('reloadConfig'),
+    load: () => unsupported('loadConfig'),
+    updateGeoData: () => unsupported('updateGeoData'),
+    flushFakeIP: () => unsupported('flushFakeIP'),
+    flushDNSCache: () => unsupported('flushDNSCache'),
+    queryDNS: () => unsupported('queryDNS'),
   },
 
   logs: {
-    subscribe: (level, onBatch, onReset) => {
-      const filter = logLevelFilter(level)
-      const handle = subscribeSingboxStream<PbLog>('logs', (msg) => {
-        if (msg.reset) onReset?.()
-        const batch: Log[] = []
-        for (const item of msg.messages) {
-          if (filter === null || (filter !== undefined && item.level > filter)) continue
-          batch.push({ type: logLevelToType(item.level), payload: item.message })
-        }
-        if (batch.length > 0) onBatch(batch)
-      })
-      return { close: handle.close }
-    },
+    subscribe: subscribeLogs,
     clear: async () => {
-      const client = getSingboxClient()
-      if (client) await client.clearLogs({})
+      await getSingboxClient().clearLogs({})
     },
   },
 
@@ -775,13 +720,11 @@ export const singboxDriver: Driver = {
     accessor,
     subscribe: subscribeConnections,
     disconnect: async (id) => {
-      const client = getSingboxClient()
-      if (client) await client.closeConnection({ id })
+      await getSingboxClient().closeConnection({ id })
     },
     disconnectAll: async () => {
-      const client = getSingboxClient()
-      if (client) await client.closeAllConnections({})
+      await getSingboxClient().closeAllConnections({})
     },
-    block: async () => {},
+    block: () => unsupported('blockConnection'),
   },
 }

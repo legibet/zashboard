@@ -1,6 +1,4 @@
-import { getSingboxClient } from '@/api/singbox/client'
 import { serverStream } from '@/api/singbox/streams'
-import { singboxOutboundTags } from '@/assembly/driver/singbox'
 import {
   StartedService,
   type NetworkQualityTestProgress,
@@ -8,8 +6,6 @@ import {
 } from '@/gen/daemon/started_service_pb'
 import { getRequestErrorMessage } from '@/helper/request-error'
 import { computed, ref, shallowRef } from 'vue'
-
-export { singboxOutboundTags }
 
 export const NETWORK_QUALITY_DEFAULT_URL = 'https://mensura.cdn-apple.com/api/v1/gm/config'
 export const STUN_PRESET_SERVERS = [
@@ -63,12 +59,17 @@ const appendPoint = (points: [number, number][], x: number, y: number): [number,
 // Network Quality Test
 // ============================================================================
 
+const PHASE_DOWNLOAD = 1
+const PHASE_UPLOAD = 2
+
 export const nqConfigURL = ref(NETWORK_QUALITY_DEFAULT_URL)
 export const nqOutbound = ref('')
 export const nqSerial = ref(false)
 export const nqHttp3 = ref(false)
 export const nqMaxRuntime = ref(20)
 export const nqRunning = ref(false)
+export const nqDownloading = ref(false)
+export const nqUploading = ref(false)
 export const nqError = ref('')
 export const nqProgress = shallowRef<NetworkQualityTestProgress>()
 export const nqElapsedMs = ref(0)
@@ -78,35 +79,21 @@ export const nqUploadHistory = shallowRef<[number, number][]>([])
 export const nqWindowSec = ref(21)
 
 let nqController: AbortController | null = null
-let nqGeneration = 0
-let outboundsAuthoritative = false
-
-export const reconcileDiagnosticOutbounds = (tags: string[]) => {
-  outboundsAuthoritative = true
-  if (nqOutbound.value && !tags.includes(nqOutbound.value)) {
-    nqOutbound.value = ''
-  }
-  if (stunOutbound.value && !tags.includes(stunOutbound.value)) {
-    stunOutbound.value = ''
-  }
-}
 
 export const cancelNetworkQualityTest = () => {
-  nqGeneration += 1
   nqController?.abort()
   nqController = null
   nqRunning.value = false
+  nqDownloading.value = false
+  nqUploading.value = false
 }
 
 export const startNetworkQualityTest = async () => {
-  if (!getSingboxClient()) return
-  if (outboundsAuthoritative) reconcileDiagnosticOutbounds(singboxOutboundTags.value)
-
-  nqGeneration += 1
-  const generation = nqGeneration
-  nqController?.abort()
+  cancelNetworkQualityTest()
 
   const controller = new AbortController()
+  const serial = nqSerial.value
+
   nqController = controller
   nqRunning.value = true
   nqError.value = ''
@@ -115,7 +102,6 @@ export const startNetworkQualityTest = async () => {
   nqDownloadHistory.value = []
   nqUploadHistory.value = []
   nqWindowSec.value = nqMaxRuntime.value + 1
-  let maxBandwidthSec = -1
 
   try {
     for await (const update of serverStream(
@@ -125,46 +111,54 @@ export const startNetworkQualityTest = async () => {
         outboundTag: nqOutbound.value,
         http3: nqHttp3.value,
         maxRuntimeSeconds: nqMaxRuntime.value,
-        serial: nqSerial.value,
+        serial,
       },
       controller.signal,
     )) {
-      if (generation !== nqGeneration || controller.signal.aborted) break
+      if (controller.signal.aborted) break
+      // A failure arrives as an otherwise empty final message: keep what was measured so far.
+      if (update.error) {
+        nqError.value = update.error
+        break
+      }
+
       nqProgress.value = update
-      const elapsedMs = Number(update.elapsedMs)
-      if (elapsedMs > 0) {
-        nqElapsedMs.value = elapsedMs
-      }
-      // Plot only bandwidth-test phases (1 = download, 2 = upload); sing-box resets elapsedMs
-      // when transitioning from phase 0 (idle latency) and leaves elapsedMs at 0 on final summary.
-      if ((update.phase === 1 || update.phase === 2) && !update.isFinal) {
-        const elapsedSec = elapsedMs / 1000
-        if (elapsedSec >= maxBandwidthSec) {
-          maxBandwidthSec = elapsedSec
-          nqDownloadHistory.value = appendPoint(
-            nqDownloadHistory.value,
-            elapsedSec,
-            Number(update.downloadCapacity),
-          )
-          nqUploadHistory.value = appendPoint(
-            nqUploadHistory.value,
-            elapsedSec,
-            Number(update.uploadCapacity),
-          )
-        }
-      }
-      if (update.error) nqError.value = update.error
       if (update.isFinal) break
+
+      // The two directions run one after the other in serial mode and together otherwise,
+      // where every update carries both capacities and the phase only names its sender.
+      const measuring = update.phase === PHASE_DOWNLOAD || update.phase === PHASE_UPLOAD
+      const download = measuring && (!serial || update.phase === PHASE_DOWNLOAD)
+      const upload = measuring && (!serial || update.phase === PHASE_UPLOAD)
+
+      nqDownloading.value = download
+      nqUploading.value = upload
+      if (!measuring) continue
+
+      // The clock restarts when the idle latency phase hands over to the measurement.
+      const elapsedMs = Number(update.elapsedMs)
+      const elapsedSec = elapsedMs / 1000
+
+      nqElapsedMs.value = elapsedMs
+      if (download) {
+        nqDownloadHistory.value = appendPoint(
+          nqDownloadHistory.value,
+          elapsedSec,
+          Number(update.downloadCapacity),
+        )
+      }
+      if (upload) {
+        nqUploadHistory.value = appendPoint(
+          nqUploadHistory.value,
+          elapsedSec,
+          Number(update.uploadCapacity),
+        )
+      }
     }
   } catch (error) {
-    if (generation === nqGeneration && !controller.signal.aborted) {
-      nqError.value = getRequestErrorMessage(error)
-    }
+    if (!controller.signal.aborted) nqError.value = getRequestErrorMessage(error)
   } finally {
-    if (generation === nqGeneration && nqController === controller) {
-      nqController = null
-      nqRunning.value = false
-    }
+    if (nqController === controller) cancelNetworkQualityTest()
   }
 }
 
@@ -179,24 +173,18 @@ export const stunError = ref('')
 export const stunResult = shallowRef<STUNTestProgress>()
 
 let stunController: AbortController | null = null
-let stunGeneration = 0
 
 export const cancelStunTest = () => {
-  stunGeneration += 1
   stunController?.abort()
   stunController = null
   stunRunning.value = false
 }
 
 export const startStunTest = async () => {
-  if (!getSingboxClient()) return
-  if (outboundsAuthoritative) reconcileDiagnosticOutbounds(singboxOutboundTags.value)
-
-  stunGeneration += 1
-  const generation = stunGeneration
-  stunController?.abort()
+  cancelStunTest()
 
   const controller = new AbortController()
+
   stunController = controller
   stunRunning.value = true
   stunError.value = ''
@@ -211,20 +199,20 @@ export const startStunTest = async () => {
       },
       controller.signal,
     )) {
-      if (generation !== stunGeneration || controller.signal.aborted) break
+      if (controller.signal.aborted) break
+      // As with the network quality test, a failure carries no result of its own.
+      if (update.error) {
+        stunError.value = update.error
+        break
+      }
+
       stunResult.value = update
-      if (update.error) stunError.value = update.error
       if (update.isFinal) break
     }
   } catch (error) {
-    if (generation === stunGeneration && !controller.signal.aborted) {
-      stunError.value = getRequestErrorMessage(error)
-    }
+    if (!controller.signal.aborted) stunError.value = getRequestErrorMessage(error)
   } finally {
-    if (generation === stunGeneration && stunController === controller) {
-      stunController = null
-      stunRunning.value = false
-    }
+    if (stunController === controller) cancelStunTest()
   }
 }
 
@@ -235,7 +223,6 @@ export const startStunTest = async () => {
 export const resetSingboxDiagnostics = () => {
   cancelNetworkQualityTest()
   cancelStunTest()
-  outboundsAuthoritative = false
   nqOutbound.value = ''
   nqError.value = ''
   nqProgress.value = undefined

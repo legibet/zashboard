@@ -5,7 +5,6 @@ import { computed, onMounted, onUnmounted, ref, type Ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import BackendConnectionError from './components/common/BackendConnectionError.vue'
 import BackendSwitchToast from './components/common/BackendSwitchToast.vue'
-import DeprecatedWarningsDialog from './components/common/DeprecatedWarningsDialog.vue'
 import BackendManager from './components/settings/backend/BackendManager.vue'
 import DaeConfigModal from './components/settings/backend/DaeConfigModal.vue'
 import UpdateConfigModal from './components/settings/backend/UpdateConfigModal.vue'
@@ -152,7 +151,6 @@ useKeyboard()
     <UpgradeCoreModal v-model="showUpgradeCoreModal" />
     <UpdateConfigModal v-model="showUpdateConfigModal" />
     <DaeConfigModal v-model="showDaeConfigModal" />
-    <DeprecatedWarningsDialog />
     <ConfirmDialogHost />
     <div
       ref="toast"

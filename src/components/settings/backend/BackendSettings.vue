@@ -3,7 +3,7 @@
     v-if="hasVisibleItems"
     class="text-sm"
   >
-    <template v-if="hasVisibleCurrentBackend">
+    <template v-if="isVisibleBackendSwitch">
       <div class="settings-section-label">{{ $t('settingsSectionCurrentBackend') }}</div>
       <div class="settings-grid">
         <SettingItem
@@ -32,17 +32,6 @@
             </div>
             <BackendSwitch :show-actions="false" />
           </div>
-        </SettingItem>
-        <SettingItem
-          :setting-key="k.ignoreDeprecatedWarnings"
-          :when="activeBackend?.type === 'singbox'"
-        >
-          <div class="setting-item-label">{{ $t('ignoreDeprecatedWarnings') }}</div>
-          <input
-            v-model="ignoreDeprecatedWarnings"
-            class="toggle"
-            type="checkbox"
-          />
         </SettingItem>
       </div>
     </template>
@@ -193,14 +182,14 @@
           :when="showSingboxNetworkQuality"
           class="py-3"
         >
-          <SingboxDiagnostics mode="networkQuality" />
+          <NetworkQualityTest />
         </SettingItem>
         <SettingItem
           :setting-key="k.stunTest"
           :when="showSingboxStun"
           class="py-3"
         >
-          <SingboxDiagnostics mode="stun" />
+          <StunTest />
         </SettingItem>
       </div>
     </template>
@@ -211,7 +200,6 @@
 import { can } from '@/assembly/backend'
 import { daeCapabilities } from '@/assembly/capabilities'
 import { configs, updateConfigs } from '@/assembly/config'
-import { ignoreDeprecatedWarnings } from '@/assembly/singbox'
 import { coreBrand, isCoreUpdateAvailable } from '@/assembly/version'
 import BackendVersion from '@/components/common/BackendVersion.vue'
 import SelectInput, { type SelectOption } from '@/components/common/SelectInput.vue'
@@ -220,7 +208,8 @@ import BackendSwitch from '@/components/settings/backend/BackendSwitch.vue'
 import DaeGeoDataPanel from '@/components/dae/DaeGeoDataPanel.vue'
 import DaeRuntimePanel from '@/components/dae/DaeRuntimePanel.vue'
 import DnsDiagnostics from '@/components/settings/backend/DnsDiagnostics.vue'
-import SingboxDiagnostics from '@/components/settings/backend/SingboxDiagnostics.vue'
+import NetworkQualityTest from '@/components/settings/backend/NetworkQualityTest.vue'
+import StunTest from '@/components/settings/backend/StunTest.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { backendActions } from '@/helper/backend-actions'
 import { useIsSettingVisible } from '@/composables/use-setting-visibility'
@@ -235,7 +224,6 @@ import { computed } from 'vue'
 const k = BACKEND_ITEM_KEYS
 
 const isVisibleBackendSwitch = useIsSettingVisible(k.backend)
-const isVisibleIgnoreDeprecated = useIsSettingVisible(k.ignoreDeprecatedWarnings)
 const isVisiblePorts = useIsSettingVisible(k.ports)
 const isVisibleTunMode = useIsSettingVisible(k.tunMode)
 const isVisibleTunStack = useIsSettingVisible(k.tunStack)
@@ -255,11 +243,6 @@ const canShowTunStack = computed(
     !!configs.value?.tun?.stack && isVisibleTunStack.value && !activeBackend.value?.disableTunMode,
 )
 
-const hasVisibleCurrentBackend = computed(
-  () =>
-    isVisibleBackendSwitch.value ||
-    (isVisibleIgnoreDeprecated.value && activeBackend.value?.type === 'singbox'),
-)
 const hasVisibleActions = computed(() =>
   backendActions.value.some((action) => isSettingVisible(action.key)),
 )
@@ -305,7 +288,7 @@ const hasVisibleUpgradeSettings = computed(
 )
 const hasVisibleItems = computed(
   () =>
-    hasVisibleCurrentBackend.value ||
+    isVisibleBackendSwitch.value ||
     hasVisibleActions.value ||
     hasVisibleNetworkSettings.value ||
     hasVisibleUpgradeSettings.value ||

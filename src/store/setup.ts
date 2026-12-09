@@ -1,8 +1,9 @@
 import { useStorage } from '@/composables/use-storage'
+import { showNotification } from '@/helper/notification'
 import type { Backend } from '@/types'
 import { isEqual, omit } from 'lodash'
 import { v4 as uuid } from 'uuid'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { sourceIPLabelList } from './settings'
 
 type LegacyBackend = Omit<Partial<Backend>, 'type'> & { type?: string; singboxChannel?: unknown }
@@ -50,6 +51,19 @@ export const openBackendManager = (view: BackendManagerView = { mode: 'list' }) 
 
 export const closeBackendManager = () => {
   backendManagerView.value = null
+}
+
+// The active backend rejected its credentials: open it for editing, unless it already is.
+export const requestBackendCredentials = () => {
+  const uuid = activeUuid.value
+  const view = backendManagerView.value
+
+  if (!uuid || (view?.mode === 'edit' && view.uuid === uuid)) return
+
+  openBackendManager({ mode: 'edit', uuid })
+  nextTick(() => {
+    showNotification({ content: 'unauthorizedTip' })
+  })
 }
 
 export const switchActiveBackend = (direction: 1 | -1) => {

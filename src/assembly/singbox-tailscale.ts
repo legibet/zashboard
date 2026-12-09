@@ -16,7 +16,6 @@ import {
   type TailscaleEndpointStatus,
   type TailscaleSSHServerMessage,
   type TailscaleSSHStartSchema,
-  type TailscaleStatusUpdate,
 } from '@/gen/daemon/started_service_pb'
 import { getUrlFromBackend } from '@/helper/utils'
 import { activeBackend } from '@/store/setup'
@@ -52,27 +51,17 @@ export const tailscaleNavBadge = computed<'alert' | number | null>(() => {
 
 let statusHandle: StreamHandle | null = null
 
+// A failed stream counts as loaded too: there are no endpoints to wait for.
 export const initTailscaleSession = () => {
-  const backend = activeBackend.value
-  if (!backend || backend.type !== 'singbox' || !getSingboxClient()) return
-
-  const generation = ++tailscaleSessionId.value
-
-  statusHandle?.close()
-  tailscaleStatusLoaded.value = false
-
-  statusHandle = subscribeSingboxStream<TailscaleStatusUpdate>(
-    'tailscaleStatus',
+  statusHandle = subscribeSingboxStream(
+    StartedService.method.subscribeTailscaleStatus,
+    {},
     (msg) => {
-      if (generation !== tailscaleSessionId.value) return
       tailscaleEndpoints.value = msg.endpoints
       tailscaleStatusLoaded.value = true
     },
-    (err) => {
-      if (generation !== tailscaleSessionId.value) return
-      if (/grpc-status 12\b/i.test(String(err))) {
-        tailscaleStatusLoaded.value = true
-      }
+    () => {
+      tailscaleStatusLoaded.value = true
     },
   )
 }
@@ -94,12 +83,6 @@ export const resetTailscaleSession = () => {
 // Tailscale RPCs (consumed by views/components through assembly layer)
 // ============================================================================
 
-const requireClient = () => {
-  const client = getSingboxClient()
-  if (!client) throw new Error('sing-box backend unavailable')
-  return client
-}
-
 const requireStreamTarget = () => {
   const backend = activeBackend.value
   const baseUrl = backend?.type === 'singbox' ? getUrlFromBackend(backend) : ''
@@ -111,15 +94,15 @@ const failureMessage = (status: GrpcStatus | null, error?: string) =>
   error || (status && status.code !== 0 ? status.message || `grpc-status ${status.code}` : '')
 
 export const setTailscaleExitNode = async (endpointTag: string, stableID: string) => {
-  await requireClient().setTailscaleExitNode({ endpointTag, stableID })
+  await getSingboxClient().setTailscaleExitNode({ endpointTag, stableID })
 }
 
 export const logoutTailscale = async (endpointTag: string) => {
-  await requireClient().tailscaleLogout({ endpointTag })
+  await getSingboxClient().tailscaleLogout({ endpointTag })
 }
 
 export const fetchTailscaleCertificate = (endpointTag: string, domain: string) =>
-  requireClient().getTailscaleCertificate({ endpointTag, domain })
+  getSingboxClient().getTailscaleCertificate({ endpointTag, domain })
 
 export const startTailscalePingStream = (
   endpointTag: string,
@@ -143,11 +126,11 @@ export const subscribeTaildropInbox = (
   )
 
 export const markTaildropInboxRead = async (endpointTag: string) => {
-  await requireClient().markTaildropInboxRead({ endpointTag })
+  await getSingboxClient().markTaildropInboxRead({ endpointTag })
 }
 
 export const deleteTaildropFile = async (endpointTag: string, name: string) => {
-  await requireClient().deleteTaildropFile({ endpointTag, name })
+  await getSingboxClient().deleteTaildropFile({ endpointTag, name })
 }
 
 export const cancelTaildropReceiving = async (
@@ -155,7 +138,7 @@ export const cancelTaildropReceiving = async (
   senderID: string,
   name: string,
 ) => {
-  await requireClient().cancelTaildropReceiving({ endpointTag, senderID, name })
+  await getSingboxClient().cancelTaildropReceiving({ endpointTag, senderID, name })
 }
 
 export const downloadTaildropFileStream = (

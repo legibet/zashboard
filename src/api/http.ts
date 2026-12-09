@@ -1,8 +1,6 @@
-import { showNotification } from '@/helper/notification'
 import { getUrlFromBackend } from '@/helper/utils'
-import { activeBackend, activeUuid, backendManagerView, openBackendManager } from '@/store/setup'
+import { activeBackend, requestBackendCredentials } from '@/store/setup'
 import axios, { AxiosError } from 'axios'
-import { nextTick } from 'vue'
 import { daeBearer, dropDaeSession, ensureDaeSession, isDaePasswordMode } from './dae-auth'
 
 declare module 'axios' {
@@ -62,18 +60,7 @@ axios.interceptors.response.use(
       }
     }
 
-    if (error.status === 401 && activeUuid.value) {
-      const uuid = activeUuid.value
-      const alreadyEditing =
-        backendManagerView.value?.mode === 'edit' && backendManagerView.value.uuid === uuid
-
-      if (!alreadyEditing) {
-        openBackendManager({ mode: 'edit', uuid })
-        nextTick(() => {
-          showNotification({ content: 'unauthorizedTip' })
-        })
-      }
-    }
+    if (error.status === 401) requestBackendCredentials()
 
     return Promise.reject(error)
   },

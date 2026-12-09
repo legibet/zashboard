@@ -161,6 +161,8 @@ export type Connection = ConnectionRawMessage & {
 export type Log = {
   type: LOG_LEVEL
   payload: string
+  // Set when the backend dates the line itself; otherwise the arrival time is used.
+  timestamp?: number
 }
 
 export type LogWithSeq = Log & { seq: number; time: string }

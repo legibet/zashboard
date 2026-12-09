@@ -9,7 +9,6 @@ import { initLogs, stopLogs } from './logs'
 import { initSatistic, stopSatistic } from './overview'
 import { fetchProxies } from './proxies'
 import { fetchRules } from './rules'
-import { initSingboxCoreState } from './singbox'
 import { initTailscaleSession } from './singbox-tailscale'
 import { cancelActiveProbe, probeActiveBackend } from './version'
 
@@ -70,9 +69,9 @@ export const startBackendSession = async () => {
 
   if (seq !== sessionSeq || !activeBackend.value) return
 
-  fetchConfigs()
-  fetchProxies()
-  fetchRules()
+  fetchConfigs().catch(() => {})
+  fetchProxies().catch(() => {})
+  fetchRules().catch(() => {})
   initConnections()
   initLogs()
   initSatistic()
@@ -81,7 +80,6 @@ export const startBackendSession = async () => {
   if (activeBackend.value.type === 'dae') {
     fetchDaeRuntime().catch(() => {})
   } else if (activeBackend.value.type === 'singbox') {
-    initSingboxCoreState().catch(() => {})
     initTailscaleSession()
   }
 }

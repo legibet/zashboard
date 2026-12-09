@@ -1,11 +1,18 @@
 import type { Rule, RuleProvider } from '@/types'
 import { ref } from 'vue'
+import { can } from './backend'
 import { driver } from './driver'
 
 export const rules = ref<Rule[]>([])
 export const ruleProviderList = ref<RuleProvider[]>([])
 
 export const fetchRules = async () => {
+  if (!can('rules')) {
+    rules.value = []
+    ruleProviderList.value = []
+    return
+  }
+
   const payload = await driver().rules.fetch()
 
   rules.value = payload.rules
