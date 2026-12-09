@@ -696,8 +696,6 @@ const zh: LANG_MESSAGE = {
   streamEnded: '数据流已结束（状态码 {code}）',
   sshAuthRequired: '需要 Tailscale SSH 授权',
   openAuthURL: '打开认证链接',
-  openTerminal: '终端 ({count})',
-  certificate: '证书',
   certificates: 'TLS 证书',
   domain: '域名',
   fetchCertificate: '获取证书',

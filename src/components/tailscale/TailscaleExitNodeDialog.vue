@@ -75,12 +75,11 @@
 </template>
 
 <script setup lang="ts">
-import { setTailscaleExitNode, tailscaleSessionId } from '@/assembly/singbox-tailscale'
+import { setTailscaleExitNode } from '@/assembly/singbox-tailscale'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import type { TailscaleEndpointStatus, TailscalePeer } from '@/gen/daemon/started_service_pb'
-import { showNotification } from '@/helper/notification'
-import { getRequestErrorMessage } from '@/helper/request-error'
-import { peerDisplayName } from '@/helper/tailscale-ssh'
+import { notifyRequestError } from '@/helper/request-error'
+import { peerDisplayName, peerMatchesQuery } from '@/helper/tailscale-ssh'
 import { CheckIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { computed, ref, watch } from 'vue'
 
@@ -98,15 +97,7 @@ const currentExitNodeID = computed(() => props.endpoint.exitNode?.stableID ?? ''
 
 const filteredCandidates = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
-  if (!query) return props.candidates
-
-  return props.candidates.filter(
-    (peer) =>
-      peerDisplayName(peer).toLowerCase().includes(query) ||
-      peer.hostName.toLowerCase().includes(query) ||
-      peer.dnsName.toLowerCase().includes(query) ||
-      peer.tailscaleIPs.some((ip) => ip.toLowerCase().includes(query)),
-  )
+  return props.candidates.filter((peer) => peerMatchesQuery(peer, query))
 })
 
 watch(isOpen, (open) => {
@@ -115,27 +106,14 @@ watch(isOpen, (open) => {
   }
 })
 
-watch(tailscaleSessionId, () => {
-  isOpen.value = false
-})
-
 const selectExitNode = async (stableID: string) => {
   if (submitting.value) return
-  const originSession = tailscaleSessionId.value
   submitting.value = true
   try {
-    await setTailscaleExitNode(props.endpoint.endpointTag, stableID, originSession)
-    if (originSession === tailscaleSessionId.value) {
-      isOpen.value = false
-    }
+    await setTailscaleExitNode(props.endpoint.endpointTag, stableID)
+    isOpen.value = false
   } catch (error) {
-    if (originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
+    notifyRequestError(error)
   } finally {
     submitting.value = false
   }

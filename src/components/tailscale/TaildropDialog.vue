@@ -150,12 +150,12 @@
 
               <div class="flex shrink-0 items-center gap-1">
                 <button
-                  v-if="downloads.has(downloadKey(endpoint.endpointTag, file.name))"
+                  v-if="downloadOf(file.name)"
                   type="button"
                   class="btn btn-ghost btn-xs btn-square"
                   :title="$t('cancel')"
                   :aria-label="$t('cancel')"
-                  @click="cancelDownload(endpoint.endpointTag, file.name)"
+                  @click="downloadOf(file.name)?.controller.abort()"
                 >
                   <XMarkIcon class="h-4 w-4" />
                 </button>
@@ -182,23 +182,17 @@
             </div>
 
             <progress
-              v-if="downloads.get(downloadKey(endpoint.endpointTag, file.name))"
+              v-if="downloadOf(file.name)"
               class="progress progress-primary h-1.5 w-full"
-              :value="downloads.get(downloadKey(endpoint.endpointTag, file.name))!.received"
-              :max="Math.max(downloads.get(downloadKey(endpoint.endpointTag, file.name))!.total, 1)"
+              :value="downloadOf(file.name)?.received"
+              :max="Math.max(downloadOf(file.name)?.total ?? 0, 1)"
             />
           </div>
         </div>
 
         <div
-          v-else-if="sendSessions.length === 0 && receivingFiles.length === 0"
-          class="text-base-content/50 py-8 text-center text-sm"
-        >
-          {{ $t('taildropEmpty') }}
-        </div>
-        <div
           v-else
-          class="text-base-content/50 py-4 text-center text-xs"
+          class="text-base-content/50 py-6 text-center text-sm"
         >
           {{ $t('taildropEmpty') }}
         </div>
@@ -216,7 +210,6 @@ import {
   markTaildropInboxRead,
   subscribeTaildropInbox,
   taildropSendSessions,
-  tailscaleSessionId,
   type StreamHandle,
 } from '@/assembly/singbox-tailscale'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
@@ -225,13 +218,13 @@ import type {
   TaildropReceivingFile,
   TailscaleEndpointStatus,
 } from '@/gen/daemon/started_service_pb'
-import { showNotification } from '@/helper/notification'
-import { getRequestErrorMessage } from '@/helper/request-error'
-import { fromNow, prettyBytesHelper } from '@/helper/utils'
+import { notifyRequestError } from '@/helper/request-error'
+import { downloadBlob, fromNow, prettyBytesHelper } from '@/helper/utils'
 import { ArrowDownTrayIcon, TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 const BLOB_FLUSH_BYTES = 8 * 1024 * 1024
+const PROGRESS_INTERVAL_MS = 200
 
 const props = defineProps<{
   endpoint: TailscaleEndpointStatus
@@ -248,223 +241,122 @@ interface DownloadState {
 const inboxFiles = ref<TaildropFile[]>([])
 const receivingFiles = ref<TaildropReceivingFile[]>([])
 const deletingAll = ref(false)
-const downloads = ref<Map<string, DownloadState>>(new Map())
+// Keyed by endpoint tag and file name: downloads keep running after the dialog closes,
+// while the dialog may be reopened for another endpoint.
+const downloads = reactive(new Map<string, DownloadState>())
 
 const sendSessions = computed(() => taildropSendSessions(props.endpoint.endpointTag))
 
+const downloadKey = (name: string) => `${props.endpoint.endpointTag}\0${name}`
+const downloadOf = (name: string) => downloads.get(downloadKey(name))
+
 let inboxHandle: StreamHandle | null = null
-
-const stopInboxSubscription = () => {
-  inboxHandle?.close()
-  inboxHandle = null
-}
-
-const startInboxSubscription = (tag: string, sessionId: number) => {
-  stopInboxSubscription()
-  if (!tag) return
-
-  void markTaildropInboxRead(tag, sessionId).catch(() => {})
-  inboxHandle = subscribeTaildropInbox(
-    tag,
-    (inbox) => {
-      if (sessionId !== tailscaleSessionId.value) return
-      inboxFiles.value = inbox.files
-      receivingFiles.value = inbox.receiving
-      if (isOpen.value && inbox.files.length > 0) {
-        void markTaildropInboxRead(tag, sessionId).catch(() => {})
-      }
-    },
-    (error) => {
-      if (sessionId !== tailscaleSessionId.value) return
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    },
-    sessionId,
-  )
-}
-
-const cancelAllDownloads = () => {
-  for (const entry of downloads.value.values()) {
-    entry.controller.abort()
-  }
-  downloads.value = new Map()
-}
 
 watch(
   [isOpen, () => props.endpoint.endpointTag] as const,
   ([open, tag]) => {
-    if (open) {
-      startInboxSubscription(tag, tailscaleSessionId.value)
-    } else {
-      stopInboxSubscription()
-      inboxFiles.value = []
-      receivingFiles.value = []
-    }
+    inboxHandle?.close()
+    inboxHandle = null
+    inboxFiles.value = []
+    receivingFiles.value = []
+    if (!open) return
+    inboxHandle = subscribeTaildropInbox(
+      tag,
+      (inbox) => {
+        inboxFiles.value = inbox.files
+        receivingFiles.value = inbox.receiving
+      },
+      notifyRequestError,
+    )
   },
   { immediate: true },
 )
 
-watch(tailscaleSessionId, () => {
-  stopInboxSubscription()
-  cancelAllDownloads()
-  inboxFiles.value = []
-  receivingFiles.value = []
-  isOpen.value = false
-})
+// Runs again whenever the unread count changes while open, not on every inbox update.
+watch(
+  () => (isOpen.value ? props.endpoint.unreadFileCount : 0),
+  (unread) => {
+    if (unread > 0) void markTaildropInboxRead(props.endpoint.endpointTag).catch(() => {})
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => {
-  stopInboxSubscription()
-  cancelAllDownloads()
+  inboxHandle?.close()
+  for (const download of downloads.values()) {
+    download.controller.abort()
+  }
 })
-
-const downloadKey = (tag: string, name: string) => `${tag}\0${name}`
 
 const handleDownload = async (file: TaildropFile) => {
   const tag = props.endpoint.endpointTag
-  const key = downloadKey(tag, file.name)
-  if (downloads.value.has(key)) return
+  const key = downloadKey(file.name)
+  if (downloads.has(key)) return
 
-  const originSession = tailscaleSessionId.value
   const controller = new AbortController()
-  const initialTotal = Number(file.size)
-  const next = new Map(downloads.value)
-  next.set(key, { controller, received: 0, total: initialTotal })
-  downloads.value = next
+  const state = reactive<DownloadState>({ controller, received: 0, total: Number(file.size) })
+  downloads.set(key, state)
 
+  // No streaming-save API is available everywhere (notably mobile), so buffer the file.
+  // Chunks are grouped into larger blobs so the browser can move them off the JS heap.
   const blobParts: BlobPart[] = []
   let pendingChunks: BlobPart[] = []
   let pendingBytes = 0
-  let receivedBytes = 0
+  let received = 0
+  let lastProgressAt = 0
 
   try {
-    for await (const chunk of downloadTaildropFileStream(
-      tag,
-      file.name,
-      controller.signal,
-      originSession,
-    )) {
-      if (controller.signal.aborted || originSession !== tailscaleSessionId.value) break
+    for await (const chunk of downloadTaildropFileStream(tag, file.name, controller.signal)) {
+      if (chunk.size > 0n) state.total = Number(chunk.size)
+      if (chunk.data.byteLength === 0) continue
 
-      if (chunk.data.byteLength > 0) {
-        const copy = new Uint8Array(chunk.data)
-        pendingChunks.push(copy)
-        pendingBytes += copy.byteLength
-        receivedBytes += copy.byteLength
-
-        if (pendingBytes >= BLOB_FLUSH_BYTES) {
-          blobParts.push(new Blob(pendingChunks))
-          pendingChunks = []
-          pendingBytes = 0
-        }
+      const data = new Uint8Array(chunk.data)
+      pendingChunks.push(data)
+      pendingBytes += data.byteLength
+      received += data.byteLength
+      if (pendingBytes >= BLOB_FLUSH_BYTES) {
+        blobParts.push(new Blob(pendingChunks))
+        pendingChunks = []
+        pendingBytes = 0
       }
 
-      const total = chunk.size > 0n ? Number(chunk.size) : initialTotal
-      const current = downloads.value.get(key)
-      if (current && current.controller === controller) {
-        current.received = receivedBytes
-        current.total = total
+      const now = performance.now()
+      if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+        lastProgressAt = now
+        state.received = received
       }
     }
 
-    if (controller.signal.aborted || originSession !== tailscaleSessionId.value) return
-
-    if (pendingChunks.length > 0) {
-      blobParts.push(new Blob(pendingChunks))
-      pendingChunks = []
-    }
-
-    const blob = new Blob(blobParts, { type: 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.name
-    link.click()
-    URL.revokeObjectURL(url)
+    if (controller.signal.aborted) return
+    blobParts.push(new Blob(pendingChunks))
+    downloadBlob(new Blob(blobParts, { type: 'application/octet-stream' }), file.name)
   } catch (error) {
-    if (!controller.signal.aborted && originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
+    if (!controller.signal.aborted) notifyRequestError(error)
   } finally {
-    const current = downloads.value.get(key)
-    if (current?.controller === controller) {
-      const rest = new Map(downloads.value)
-      rest.delete(key)
-      downloads.value = rest
-    }
+    downloads.delete(key)
   }
 }
 
-const cancelDownload = (tag: string, name: string) => {
-  const key = downloadKey(tag, name)
-  const entry = downloads.value.get(key)
-  if (!entry) return
-  entry.controller.abort()
-  const rest = new Map(downloads.value)
-  rest.delete(key)
-  downloads.value = rest
-}
-
-const handleDeleteFile = async (name: string) => {
-  const originSession = tailscaleSessionId.value
-  try {
-    await deleteTaildropFile(props.endpoint.endpointTag, name, originSession)
-  } catch (error) {
-    if (originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
-  }
+const handleDeleteFile = (name: string) => {
+  deleteTaildropFile(props.endpoint.endpointTag, name).catch(notifyRequestError)
 }
 
 const handleDeleteAll = async () => {
   if (deletingAll.value || inboxFiles.value.length === 0) return
-  const originSession = tailscaleSessionId.value
+  const tag = props.endpoint.endpointTag
   deletingAll.value = true
   try {
-    const names = inboxFiles.value.map((file) => file.name)
-    await Promise.all(
-      names.map((name) => deleteTaildropFile(props.endpoint.endpointTag, name, originSession)),
-    )
+    await Promise.all(inboxFiles.value.map((file) => deleteTaildropFile(tag, file.name)))
   } catch (error) {
-    if (originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
+    notifyRequestError(error)
   } finally {
     deletingAll.value = false
   }
 }
 
-const handleCancelReceiving = async (item: TaildropReceivingFile) => {
-  const originSession = tailscaleSessionId.value
-  try {
-    await cancelTaildropReceiving(
-      props.endpoint.endpointTag,
-      item.senderID,
-      item.name,
-      originSession,
-    )
-  } catch (error) {
-    if (originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
-  }
+const handleCancelReceiving = (item: TaildropReceivingFile) => {
+  cancelTaildropReceiving(props.endpoint.endpointTag, item.senderID, item.name).catch(
+    notifyRequestError,
+  )
 }
 </script>

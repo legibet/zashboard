@@ -1,5 +1,7 @@
 import { useStorage } from '@/composables/use-storage'
 import type { TailscaleEndpointStatus, TailscalePeer } from '@/gen/daemon/started_service_pb'
+import { showNotification } from '@/helper/notification'
+import { useClipboard } from '@vueuse/core'
 
 export interface TailscaleSSHPrefs {
   username: string
@@ -40,6 +42,22 @@ export const peerDisplayName = (peer: TailscalePeer | undefined): string => {
   if (!peer) return ''
   if (peer.dnsName !== '') return peer.dnsName.split('.')[0]
   return peer.hostName || peer.tailscaleIPs[0] || peer.stableID
+}
+
+// `query` is expected trimmed and lower-cased.
+export const peerMatchesQuery = (peer: TailscalePeer, query: string): boolean =>
+  !query ||
+  [peerDisplayName(peer), peer.hostName, peer.dnsName, peer.os, ...peer.tailscaleIPs].some(
+    (value) => value.toLowerCase().includes(query),
+  )
+
+// Legacy fallback keeps copy working on plain-http dashboards (no Clipboard API).
+const { copy } = useClipboard({ legacy: true })
+
+export const copyWithToast = (value: string) => {
+  if (!value) return
+  void copy(value)
+  showNotification({ content: 'copySuccess', type: 'alert-success', timeout: 2000 })
 }
 
 export const peerSSHAddress = (peer: TailscalePeer): string =>

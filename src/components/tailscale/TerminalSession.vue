@@ -7,8 +7,9 @@
       @touchstart.passive="onTouchStart"
       @touchmove="onTouchMove"
     />
+    <!-- Touch keyboards lack Esc/Ctrl/Tab/arrows; offer them while the terminal has focus. -->
     <TerminalSymbolBar
-      v-if="active && keyboardInset > 100"
+      v-if="active && isCoarsePointer && focused"
       :modifiers="modifiers"
       @modifier="onModifier"
       @key="onSymbolKey"
@@ -18,13 +19,8 @@
 </template>
 
 <script setup lang="ts">
-import {
-  openTailscaleSSHStream,
-  tailscaleSessionId,
-  type TailscaleSSHStream,
-} from '@/assembly/singbox-tailscale'
+import { openTailscaleSSHSession, type TailscaleSSHSession } from '@/assembly/singbox-tailscale'
 import TerminalSymbolBar from '@/components/tailscale/TerminalSymbolBar.vue'
-import { useKeyboardInset } from '@/composables/use-keyboard-inset'
 import type { SSHSessionOptions } from '@/helper/tailscale-ssh'
 import {
   armModifier,
@@ -37,6 +33,7 @@ import {
   type TerminalKey,
 } from '@/helper/terminal-keys'
 import { themeColorScheme } from '@/helper/theme'
+import { useFocusWithin, useMediaQuery } from '@vueuse/core'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -74,8 +71,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const keyboardInset = useKeyboardInset()
 const containerRef = ref<HTMLElement | null>(null)
+const { focused } = useFocusWithin(containerRef)
+const isCoarsePointer = useMediaQuery('(pointer: coarse)')
 const modifiers = ref<Modifiers>({ ctrl: 'off', alt: 'off' })
 
 const xtermTheme = computed<ITheme>(() =>
@@ -86,40 +84,23 @@ const textEncoder = new TextEncoder()
 
 let terminal: Terminal | null = null
 let fitAddon: FitAddon | null = null
-let stream: TailscaleSSHStream | null = null
+let ssh: TailscaleSSHSession | null = null
 let resizeObserver: ResizeObserver | null = null
-let exited = false
+// Set once the remote side has exited, reported an error, or the stream has ended.
+let ended = false
 let disposed = false
-let errorMessage = ''
-let stopWatchSession: (() => void) | null = null
 let lastModTap: { mod: ModKey; at: number } | null = null
 let touchY: number | null = null
 let touchAccum = 0
 
-const sendInput = (data: string) => {
-  if (!stream || exited || disposed || !data) return
-  stream.send({
-    message: {
-      case: 'input',
-      value: {
-        data: textEncoder.encode(data),
-      },
-    },
-  })
+const sendBytes = (data: Uint8Array) => {
+  if (!ssh || ended || disposed || data.length === 0) return
+  ssh.input(data)
 }
 
-const sendResize = (columns: number, rows: number) => {
-  if (!stream || exited || disposed) return
-  stream.send({
-    message: {
-      case: 'resize',
-      value: {
-        columns,
-        rows,
-      },
-    },
-  })
-}
+const sendInput = (data: string) => sendBytes(textEncoder.encode(data))
+
+const applicationCursor = () => terminal?.modes.applicationCursorKeysMode ?? false
 
 const fitTerminal = () => {
   const el = containerRef.value
@@ -143,7 +124,7 @@ const onSymbolKey = (key: TerminalKey) => {
     sendInput(encodeText(key.char, modifiers.value))
     modifiers.value = consumeArmed(modifiers.value)
   } else if (key.kind === 'special') {
-    sendInput(encodeSpecial(key.id, modifiers.value))
+    sendInput(encodeSpecial(key.id, modifiers.value, applicationCursor()))
     modifiers.value = consumeArmed(modifiers.value)
   }
   terminal?.focus()
@@ -186,8 +167,9 @@ const onTouchMove = (event: TouchEvent) => {
   if (event.cancelable) event.preventDefault()
 
   if (terminal.buffer.active.type === 'alternate') {
-    const sequence = lines > 0 ? '\x1b[B' : '\x1b[A'
-    sendInput(sequence.repeat(Math.abs(lines)))
+    const off: Modifiers = { ctrl: 'off', alt: 'off' }
+    const arrow = encodeSpecial(lines > 0 ? 'down' : 'up', off, applicationCursor())
+    sendInput(arrow.repeat(Math.abs(lines)))
   } else {
     terminal.scrollLines(lines)
   }
@@ -211,11 +193,18 @@ watch(
   },
 )
 
+const finish = (status: string) => {
+  ended = true
+  if (terminal) terminal.options.cursorBlink = false
+  emit('authBannerUrl', '')
+  emit('statusChange', status)
+}
+
 onMounted(() => {
   const el = containerRef.value
   if (!el) return
 
-  terminal = new Terminal({
+  const term = new Terminal({
     cursorBlink: true,
     fontSize: props.fontSize,
     fontFamily:
@@ -223,20 +212,21 @@ onMounted(() => {
     theme: xtermTheme.value,
     scrollback: 5000,
   })
+  terminal = term
   fitAddon = new FitAddon()
-  terminal.loadAddon(fitAddon)
-  terminal.open(el)
+  term.loadAddon(fitAddon)
+  term.open(el)
   fitTerminal()
 
-  terminal.onTitleChange((title) => {
+  term.onTitleChange((title) => {
     if (!disposed) emit('titleChange', title)
   })
 
-  terminal.onResize(({ cols, rows }) => {
-    sendResize(cols, rows)
+  term.onResize(({ cols, rows }) => {
+    if (ssh && !ended && !disposed) ssh.resize(cols, rows)
   })
 
-  terminal.onData((data) => {
+  term.onData((data) => {
     if (hasActiveModifier(modifiers.value) && !data.startsWith('\x1b[200~')) {
       const encoded = encodeText(data, modifiers.value)
       modifiers.value = consumeArmed(modifiers.value)
@@ -246,6 +236,11 @@ onMounted(() => {
     sendInput(data)
   })
 
+  // Legacy (X10/normal) mouse reports arrive here as one byte per char code.
+  term.onBinary((data) => {
+    sendBytes(Uint8Array.from(data, (char) => char.charCodeAt(0)))
+  })
+
   resizeObserver = new ResizeObserver(() => {
     fitTerminal()
   })
@@ -253,14 +248,23 @@ onMounted(() => {
 
   emit('statusChange', t('connecting'))
 
-  stream = openTailscaleSSHStream({
-    onMessage: (msg) => {
-      if (disposed) return
+  ssh = openTailscaleSSHSession(
+    {
+      endpointTag: props.session.endpointTag,
+      peerAddress: props.session.peerAddress,
+      username: props.session.username,
+      terminalType: props.session.terminalType,
+      columns: term.cols,
+      rows: term.rows,
+      hostKeys: props.session.hostKeys,
+    },
+    (msg) => {
+      if (disposed || ended) return
       const payload = msg.message
       switch (payload.case) {
         case 'authBanner': {
           const text = payload.value.message.replace(/\r?\n/g, '\r\n')
-          terminal?.write(text.endsWith('\r\n') ? text : `${text}\r\n`)
+          term.write(text.endsWith('\r\n') ? text : `${text}\r\n`)
           const match = payload.value.message.match(AUTH_URL_RE)
           if (match) {
             try {
@@ -279,82 +283,39 @@ onMounted(() => {
           emit('statusChange', '')
           break
         case 'output':
-          terminal?.write(payload.value.data)
+          term.write(payload.value.data)
           break
         case 'exit': {
-          exited = true
-          emit('authBannerUrl', '')
-          const { exitCode, signal, errorMessage } = payload.value
-          const clean = exitCode === 0 && !signal && !errorMessage
+          const { exitCode, signal, errorMessage: exitError } = payload.value
+          const clean = exitCode === 0 && !signal && !exitError
           const sig = signal ? t('signalSuffix', { signal }) : ''
           const base = `${t('sessionExited', { code: exitCode })}${sig}`
-          const status = errorMessage ? `${base}: ${errorMessage}` : base
-          emit('statusChange', clean ? t('sessionClosed') : status)
+          finish(clean ? t('sessionClosed') : exitError ? `${base}: ${exitError}` : base)
           emit('exit', clean)
           break
         }
         case 'error':
-          errorMessage = payload.value.message || t('streamEnded')
-          if (terminal) terminal.options.cursorBlink = false
-          emit('statusChange', errorMessage)
+          finish(payload.value.message || t('streamEnded'))
           break
       }
     },
-    onEnd: (status, error) => {
-      if (terminal) terminal.options.cursorBlink = false
-      if (disposed || exited || errorMessage) return
-      const reason =
-        error ||
-        (status && status.code !== 0
-          ? status.message || `grpc-status ${status.code}`
-          : t('streamEnded'))
-      emit('statusChange', reason)
+    (error) => {
+      if (disposed || ended) return
+      finish(error || t('streamEnded'))
     },
-  })
+  )
 
-  const resetForSessionChange = () => {
-    if (disposed || !stream) return
-    errorMessage = t('streamEnded')
-    stream.close()
-    stream = null
-    if (terminal) terminal.options.cursorBlink = false
-    emit('statusChange', errorMessage)
-  }
-
-  if (!stream) {
-    emit('statusChange', t('streamEnded'))
-    return
-  }
-
-  stream.send({
-    message: {
-      case: 'start',
-      value: {
-        endpointTag: props.session.endpointTag,
-        peerAddress: props.session.peerAddress,
-        username: props.session.username,
-        terminalType: props.session.terminalType,
-        columns: terminal.cols,
-        rows: terminal.rows,
-        hostKeys: props.session.hostKeys,
-      },
-    },
-  })
-
-  stopWatchSession = watch(tailscaleSessionId, resetForSessionChange)
   if (props.active) {
-    nextTick(() => terminal?.focus())
+    nextTick(() => term.focus())
   }
 })
 
 onBeforeUnmount(() => {
   disposed = true
-  stopWatchSession?.()
-  stopWatchSession = null
   resizeObserver?.disconnect()
   resizeObserver = null
-  stream?.close()
-  stream = null
+  ssh?.close()
+  ssh = null
   terminal?.dispose()
   terminal = null
   fitAddon = null

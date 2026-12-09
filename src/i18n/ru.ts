@@ -714,8 +714,6 @@ const ru: LANG_MESSAGE = {
   streamEnded: 'Поток завершён (статус {code})',
   sshAuthRequired: 'Требуется авторизация Tailscale SSH',
   openAuthURL: 'Открыть URL авторизации',
-  openTerminal: 'Терминал ({count})',
-  certificate: 'Сертификат',
   certificates: 'Сертификаты TLS',
   domain: 'Домен',
   fetchCertificate: 'Получить сертификат',

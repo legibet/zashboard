@@ -59,15 +59,19 @@ export const applyDashboardSettingsToStorage = (settings: Record<string, unknown
   }
 }
 
-export const exportSettings = () => {
-  const settings = getDashboardSettingsFromStorage()
-  const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' })
+export const downloadBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'zashboard-settings'
+  a.download = filename
   a.click()
   URL.revokeObjectURL(url)
+}
+
+export const exportSettings = () => {
+  const settings = getDashboardSettingsFromStorage()
+  const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' })
+  downloadBlob(blob, 'zashboard-settings')
 }
 
 export const resetSettings = () => {

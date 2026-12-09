@@ -67,12 +67,18 @@ const ARROW_FINAL: Record<'up' | 'down' | 'left' | 'right', string> = {
   left: 'D',
 }
 
-export const encodeSpecial = (id: SpecialKeyId, mods: Modifiers): string => {
+// `applicationCursor` mirrors DECCKM: unmodified arrows become SS3 (`ESC O A`), as xterm sends.
+export const encodeSpecial = (
+  id: SpecialKeyId,
+  mods: Modifiers,
+  applicationCursor: boolean,
+): string => {
   if (id === 'esc') return mods.alt !== 'off' ? ESC + ESC : ESC
   if (id === 'tab') return mods.alt !== 'off' ? ESC + '\t' : '\t'
   const final = ARROW_FINAL[id]
   const modCode = 1 + (mods.alt !== 'off' ? 2 : 0) + (mods.ctrl !== 'off' ? 4 : 0)
-  return modCode === 1 ? ESC + '[' + final : ESC + '[1;' + modCode + final
+  if (modCode !== 1) return ESC + '[1;' + modCode + final
+  return (applicationCursor ? ESC + 'O' : ESC + '[') + final
 }
 
 export const hasActiveModifier = (mods: Modifiers): boolean =>

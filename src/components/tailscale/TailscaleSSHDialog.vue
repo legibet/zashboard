@@ -90,37 +90,20 @@ const username = ref(SSH_DEFAULT_USERNAME)
 const terminalType = ref(SSH_DEFAULT_TERMINAL_TYPE)
 const remember = ref(false)
 
-const loadPrefs = () => {
-  const saved = sshPrefs.value[props.peer.stableID]
-  username.value = saved?.username || SSH_DEFAULT_USERNAME
-  terminalType.value = saved?.terminalType || SSH_DEFAULT_TERMINAL_TYPE
-  remember.value = saved?.remember ?? false
-}
-
-const focusUsername = () => {
-  nextTick(() => {
-    usernameInputRef.value?.focus()
-    usernameInputRef.value?.select()
-  })
-}
-
 watch(
   isOpen,
   (open) => {
     if (!open) return
-    loadPrefs()
-    focusUsername()
+    const saved = sshPrefs.value[props.peer.stableID]
+    username.value = saved?.username || SSH_DEFAULT_USERNAME
+    terminalType.value = saved?.terminalType || SSH_DEFAULT_TERMINAL_TYPE
+    remember.value = saved?.remember ?? false
+    nextTick(() => {
+      usernameInputRef.value?.focus()
+      usernameInputRef.value?.select()
+    })
   },
   { immediate: true },
-)
-
-watch(
-  () => props.peer.stableID,
-  () => {
-    if (!isOpen.value) return
-    loadPrefs()
-    focusUsername()
-  },
 )
 
 const submit = () => {

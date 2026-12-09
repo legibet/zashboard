@@ -33,5 +33,6 @@ export const notifyRequestError = (error: unknown, key?: string) => {
     key: key || message,
     content: url ? `${url} \n${message}` : message,
     type: 'alert-error',
+    plainText: true,
   })
 }

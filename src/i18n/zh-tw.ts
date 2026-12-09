@@ -696,8 +696,6 @@ const zhTW: LANG_MESSAGE = {
   streamEnded: '資料流已結束（狀態碼 {code}）',
   sshAuthRequired: '需要 Tailscale SSH 授權',
   openAuthURL: '開啟驗證連結',
-  openTerminal: '終端機 ({count})',
-  certificate: '憑證',
   certificates: 'TLS 憑證',
   domain: '網域',
   fetchCertificate: '取得憑證',

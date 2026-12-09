@@ -711,8 +711,6 @@ const en = {
   streamEnded: 'Stream ended (status {code})',
   sshAuthRequired: 'Tailscale SSH authorization required',
   openAuthURL: 'Open auth URL',
-  openTerminal: 'Terminal ({count})',
-  certificate: 'Certificate',
   certificates: 'TLS certificates',
   domain: 'Domain',
   fetchCertificate: 'Fetch certificate',

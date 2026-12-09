@@ -13,17 +13,17 @@ import {
   TailscaleSSHClientMessageSchema,
   TailscaleSSHServerMessageSchema,
   type TaildropInbox,
-  type TailscaleCertificate,
   type TailscaleEndpointStatus,
-  type TailscalePingResponse,
   type TailscaleSSHServerMessage,
+  type TailscaleSSHStartSchema,
   type TailscaleStatusUpdate,
 } from '@/gen/daemon/started_service_pb'
 import { getUrlFromBackend } from '@/helper/utils'
 import { activeBackend } from '@/store/setup'
-import { computed, ref, shallowRef } from 'vue'
+import type { MessageInitShape } from '@bufbuild/protobuf'
+import { computed, reactive, ref, shallowRef } from 'vue'
 
-export { type GrpcStatus, type StreamHandle }
+export type { StreamHandle }
 
 export const tailscaleEndpoints = shallowRef<TailscaleEndpointStatus[]>([])
 export const tailscaleStatusLoaded = ref(false)
@@ -43,7 +43,7 @@ export const tailscaleNavBadge = computed<'alert' | number | null>(() => {
     count += (ep.unreadFileCount || 0) + (ep.receivingFileCount || 0)
   }
   for (const entry of sendEntries.value) {
-    if (entry.state.backendUuid === activeBackend.value?.uuid && !entry.state.finished) {
+    if (!entry.state.finished) {
       count += entry.state.files.filter((file) => !file.completed).length
     }
   }
@@ -94,50 +94,38 @@ export const resetTailscaleSession = () => {
 // Tailscale RPCs (consumed by views/components through assembly layer)
 // ============================================================================
 
-const requireSessionClient = (expectedSessionId?: number) => {
-  if (expectedSessionId !== undefined && expectedSessionId !== tailscaleSessionId.value) {
-    return null
-  }
-  return getSingboxClient()
+const requireClient = () => {
+  const client = getSingboxClient()
+  if (!client) throw new Error('sing-box backend unavailable')
+  return client
 }
 
-export const setTailscaleExitNode = async (
-  endpointTag: string,
-  stableID: string,
-  expectedSessionId?: number,
-) => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return
-  await client.setTailscaleExitNode({ endpointTag, stableID })
+const requireStreamTarget = () => {
+  const backend = activeBackend.value
+  const baseUrl = backend?.type === 'singbox' ? getUrlFromBackend(backend) : ''
+  if (!backend || !baseUrl) throw new Error('sing-box backend unavailable')
+  return { baseUrl, secret: backend.password, service: 'daemon.StartedService' }
 }
 
-export const logoutTailscale = async (endpointTag: string, expectedSessionId?: number) => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return
-  await client.tailscaleLogout({ endpointTag })
+const failureMessage = (status: GrpcStatus | null, error?: string) =>
+  error || (status && status.code !== 0 ? status.message || `grpc-status ${status.code}` : '')
+
+export const setTailscaleExitNode = async (endpointTag: string, stableID: string) => {
+  await requireClient().setTailscaleExitNode({ endpointTag, stableID })
 }
 
-export const fetchTailscaleCertificate = async (
-  endpointTag: string,
-  domain: string,
-  expectedSessionId?: number,
-): Promise<TailscaleCertificate | undefined> => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return undefined
-  return await client.getTailscaleCertificate({ endpointTag, domain })
+export const logoutTailscale = async (endpointTag: string) => {
+  await requireClient().tailscaleLogout({ endpointTag })
 }
+
+export const fetchTailscaleCertificate = (endpointTag: string, domain: string) =>
+  requireClient().getTailscaleCertificate({ endpointTag, domain })
 
 export const startTailscalePingStream = (
   endpointTag: string,
   peerIP: string,
   signal: AbortSignal,
-  expectedSessionId?: number,
-): AsyncIterable<TailscalePingResponse> => {
-  if (!requireSessionClient(expectedSessionId)) {
-    throw new Error('Tailscale session changed')
-  }
-  return serverStream(StartedService.method.startTailscalePing, { endpointTag, peerIP }, signal)
-}
+) => serverStream(StartedService.method.startTailscalePing, { endpointTag, peerIP }, signal)
 
 // ============================================================================
 // Taildrop (Inbox, Download, Chunked Background Upload)
@@ -146,64 +134,35 @@ export const startTailscalePingStream = (
 export const subscribeTaildropInbox = (
   endpointTag: string,
   onUpdate: (inbox: TaildropInbox) => void,
-  onError?: (err: unknown) => void,
-  expectedSessionId?: number,
-): StreamHandle => {
-  const session = expectedSessionId ?? tailscaleSessionId.value
-  return runStream(
-    (signal) => {
-      if (session !== tailscaleSessionId.value) {
-        throw new Error('Tailscale session changed')
-      }
-      return serverStream(StartedService.method.subscribeTaildropInbox, { endpointTag }, signal)
-    },
-    (msg) => {
-      if (session === tailscaleSessionId.value) onUpdate(msg)
-    },
-    (err) => {
-      if (session === tailscaleSessionId.value) onError?.(err)
-    },
+  onError: (err: unknown) => void,
+): StreamHandle =>
+  runStream(
+    (signal) => serverStream(StartedService.method.subscribeTaildropInbox, { endpointTag }, signal),
+    onUpdate,
+    onError,
   )
+
+export const markTaildropInboxRead = async (endpointTag: string) => {
+  await requireClient().markTaildropInboxRead({ endpointTag })
 }
 
-export const markTaildropInboxRead = async (endpointTag: string, expectedSessionId?: number) => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return
-  await client.markTaildropInboxRead({ endpointTag })
-}
-
-export const deleteTaildropFile = async (
-  endpointTag: string,
-  name: string,
-  expectedSessionId?: number,
-) => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return
-  await client.deleteTaildropFile({ endpointTag, name })
+export const deleteTaildropFile = async (endpointTag: string, name: string) => {
+  await requireClient().deleteTaildropFile({ endpointTag, name })
 }
 
 export const cancelTaildropReceiving = async (
   endpointTag: string,
   senderID: string,
   name: string,
-  expectedSessionId?: number,
 ) => {
-  const client = requireSessionClient(expectedSessionId)
-  if (!client) return
-  await client.cancelTaildropReceiving({ endpointTag, senderID, name })
+  await requireClient().cancelTaildropReceiving({ endpointTag, senderID, name })
 }
 
 export const downloadTaildropFileStream = (
   endpointTag: string,
   name: string,
   signal: AbortSignal,
-  expectedSessionId?: number,
-) => {
-  if (!requireSessionClient(expectedSessionId)) {
-    throw new Error('Tailscale session changed')
-  }
-  return serverStream(StartedService.method.downloadTaildropFile, { endpointTag, name }, signal)
-}
+) => serverStream(StartedService.method.downloadTaildropFile, { endpointTag, name }, signal)
 
 // 16KiB frame headroom so reverse proxies do not truncate gRPC-WebSocket frames.
 const CHUNK_SIZE = 16 * 1024 - 64
@@ -220,7 +179,6 @@ export interface TaildropSendFile {
 
 export interface TaildropSendSession {
   id: number
-  backendUuid: string
   endpointTag: string
   peerName: string
   files: TaildropSendFile[]
@@ -236,61 +194,38 @@ interface SendEntry {
 const sendEntries = ref<SendEntry[]>([])
 let sendSequence = 0
 
-const findSendEntry = (id: number) => sendEntries.value.find((entry) => entry.state.id === id)
-
-const triggerSendUpdate = () => {
-  sendEntries.value = [...sendEntries.value]
-}
-
 export const taildropSendSessions = (endpointTag: string): TaildropSendSession[] =>
   sendEntries.value
-    .filter(
-      (entry) =>
-        entry.state.backendUuid === activeBackend.value?.uuid &&
-        entry.state.endpointTag === endpointTag,
-    )
+    .filter((entry) => entry.state.endpointTag === endpointTag)
     .map((entry) => entry.state)
 
 export const dismissTaildropSend = (id: number) => {
-  const entry = findSendEntry(id)
+  const entry = sendEntries.value.find((item) => item.state.id === id)
   if (!entry) return
   entry.cancel()
-  sendEntries.value = sendEntries.value.filter((item) => item.state.id !== id)
+  sendEntries.value = sendEntries.value.filter((item) => item !== entry)
 }
-
-const failureMessage = (code: number, message: string) =>
-  code === 0 ? '' : message || `grpc-status ${code}`
 
 export const startTaildropSend = (
   endpointTag: string,
   peerStableID: string,
   peerName: string,
   files: File[],
-): number | undefined => {
-  const backend = activeBackend.value
-  const baseUrl = backend?.type === 'singbox' ? getUrlFromBackend(backend) : ''
-  if (files.length === 0 || !backend || !baseUrl) return undefined
-
+) => {
   sendSequence += 1
-  const id = sendSequence
-  const entry: SendEntry = {
-    state: {
-      id,
-      backendUuid: backend.uuid,
-      endpointTag,
-      peerName,
-      files: files.map((file) => ({
-        name: file.name,
-        size: file.size,
-        sentBytes: 0,
-        completed: false,
-      })),
-      finished: false,
-      error: '',
-    },
-    cancel: () => {},
-  }
-  sendEntries.value = [...sendEntries.value, entry]
+  const state = reactive<TaildropSendSession>({
+    id: sendSequence,
+    endpointTag,
+    peerName,
+    files: files.map((file) => ({
+      name: file.name,
+      size: file.size,
+      sentBytes: 0,
+      completed: false,
+    })),
+    finished: false,
+    error: '',
+  })
 
   let stopped = false
   let received = 0
@@ -315,10 +250,15 @@ export const startTaildropSend = (
       }
     })
 
+  const finish = (error: string) => {
+    stopped = true
+    wake()
+    state.finished = true
+    if (error) state.error = error
+  }
+
   const stream = new GrpcWebSocketStream({
-    baseUrl,
-    secret: backend.password,
-    service: 'daemon.StartedService',
+    ...requireStreamTarget(),
     method: 'SendTaildropFiles',
     requestSchema: TaildropSendClientMessageSchema,
     responseSchema: TaildropSendServerMessageSchema,
@@ -332,32 +272,29 @@ export const startTaildropSend = (
       }
       if (message.case !== 'progress') return
       const progress = message.value
-      const current = findSendEntry(id)
-      const file = current?.state.files[progress.fileIndex]
+      const file = state.files[progress.fileIndex]
       if (!file) return
       file.sentBytes = progress.fileCompleted ? file.size : Number(progress.sentBytes)
       file.completed = file.completed || progress.fileCompleted
-      triggerSendUpdate()
     },
     onEnd: (status, error) => {
       if (stopped) return
-      stopped = true
-      wake()
-      const current = findSendEntry(id)
-      if (!current) return
-      current.state.finished = true
-      const reason = error || (status ? failureMessage(status.code, status.message) : '')
-      if (reason) current.state.error = reason
-      triggerSendUpdate()
+      finish(failureMessage(status, error))
     },
   })
 
-  entry.cancel = () => {
-    if (stopped) return
-    stopped = true
-    wake()
-    stream.close()
-  }
+  sendEntries.value = [
+    ...sendEntries.value,
+    {
+      state,
+      cancel: () => {
+        if (stopped) return
+        stopped = true
+        wake()
+        stream.close()
+      },
+    },
+  ]
 
   stream.send({
     message: {
@@ -394,46 +331,42 @@ export const startTaildropSend = (
       }
     } catch (readError) {
       if (stopped) return
-      stopped = true
-      wake()
+      finish(String(readError))
       stream.close()
-      const current = findSendEntry(id)
-      if (current) {
-        current.state.finished = true
-        current.state.error = String(readError)
-        triggerSendUpdate()
-      }
     }
   })()
-
-  return id
 }
 
 // ============================================================================
 // Tailscale Web SSH Stream
 // ============================================================================
 
-export type TailscaleSSHStream = GrpcWebSocketStream<
-  typeof TailscaleSSHClientMessageSchema,
-  typeof TailscaleSSHServerMessageSchema
->
+export interface TailscaleSSHSession {
+  input: (data: Uint8Array) => void
+  resize: (columns: number, rows: number) => void
+  close: () => void
+}
 
-export const openTailscaleSSHStream = (callbacks: {
-  onMessage: (msg: TailscaleSSHServerMessage) => void
-  onEnd: (status: GrpcStatus | null, error?: string) => void
-}): TailscaleSSHStream | null => {
-  const backend = activeBackend.value
-  const baseUrl = backend?.type === 'singbox' ? getUrlFromBackend(backend) : ''
-  if (!backend || !baseUrl) return null
-
-  return new GrpcWebSocketStream({
-    baseUrl,
-    secret: backend.password,
-    service: 'daemon.StartedService',
+export const openTailscaleSSHSession = (
+  start: MessageInitShape<typeof TailscaleSSHStartSchema>,
+  onMessage: (msg: TailscaleSSHServerMessage) => void,
+  // Receives the failure reason, or '' when the stream ended with an OK status.
+  onEnd: (error: string) => void,
+): TailscaleSSHSession => {
+  const stream = new GrpcWebSocketStream({
+    ...requireStreamTarget(),
     method: 'StartTailscaleSSHSession',
     requestSchema: TailscaleSSHClientMessageSchema,
     responseSchema: TailscaleSSHServerMessageSchema,
-    onMessage: callbacks.onMessage,
-    onEnd: callbacks.onEnd,
+    onMessage,
+    onEnd: (status, error) => onEnd(failureMessage(status, error)),
   })
+  stream.send({ message: { case: 'start', value: start } })
+
+  return {
+    input: (data) => stream.send({ message: { case: 'input', value: { data } } }),
+    resize: (columns, rows) =>
+      stream.send({ message: { case: 'resize', value: { columns, rows } } }),
+    close: () => stream.close(),
+  }
 }

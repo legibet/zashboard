@@ -57,20 +57,11 @@
                   :is="ROUTE_ICON_MAP[r]"
                   class="tab-bar-icon"
                 />
-                <span
-                  v-if="r === ROUTE_NAME.tailscale && tailscaleNavBadge === 'alert'"
-                  class="bg-warning absolute -top-0.5 -right-1 size-2 rounded-full"
+                <NavBadge
+                  v-if="r === ROUTE_NAME.tailscale"
+                  :badge="tailscaleNavBadge"
+                  class="absolute -top-1 -right-2"
                 />
-                <span
-                  v-else-if="
-                    r === ROUTE_NAME.tailscale &&
-                    typeof tailscaleNavBadge === 'number' &&
-                    tailscaleNavBadge > 0
-                  "
-                  class="bg-primary text-primary-content absolute -top-1 -right-2 flex min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-3.5 font-medium tabular-nums"
-                >
-                  {{ tailscaleNavBadge > 99 ? '99+' : tailscaleNavBadge }}
-                </span>
               </div>
               <span class="tab-bar-label">
                 {{ $t(r) }}
@@ -101,6 +92,7 @@
 import { isBackendAvailable } from '@/assembly/probe'
 import { startBackendSession } from '@/assembly/session'
 import { tailscaleNavBadge } from '@/assembly/singbox-tailscale'
+import NavBadge from '@/components/common/NavBadge.vue'
 import SideBar from '@/components/sidebar/SideBar.vue'
 import { dockTop } from '@/helper/padding-views'
 import { checkUIUpdate } from '@/assembly/version'

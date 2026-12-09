@@ -37,7 +37,7 @@
                 class="btn btn-ghost btn-xs btn-square shrink-0"
                 :title="$t('copy')"
                 :aria-label="$t('copy')"
-                @click="copyValue(row.value)"
+                @click="copyWithToast(row.value)"
               >
                 <DocumentDuplicateIcon class="h-3.5 w-3.5" />
               </button>
@@ -162,7 +162,7 @@
 
       <!-- SSH Actions -->
       <div
-        v-if="showSshActions"
+        v-if="!isSelf && peerSSHAvailable(peer)"
         class="flex flex-wrap items-center justify-end gap-2 pt-1"
       >
         <button
@@ -187,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { startTailscalePingStream, tailscaleSessionId } from '@/assembly/singbox-tailscale'
+import { startTailscalePingStream } from '@/assembly/singbox-tailscale'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import PingSparkline from '@/components/tailscale/PingSparkline.vue'
 import type {
@@ -195,9 +195,8 @@ import type {
   TailscalePeer,
   TailscalePingResponse,
 } from '@/gen/daemon/started_service_pb'
-import { showNotification } from '@/helper/notification'
-import { getRequestErrorMessage } from '@/helper/request-error'
-import { peerDisplayName, sshPrefs } from '@/helper/tailscale-ssh'
+import { notifyRequestError } from '@/helper/request-error'
+import { copyWithToast, peerDisplayName, peerSSHAvailable, sshPrefs } from '@/helper/tailscale-ssh'
 import { fromNow, prettyBytesHelper } from '@/helper/utils'
 import {
   CommandLineIcon,
@@ -206,7 +205,6 @@ import {
   PlayIcon,
   StopIcon,
 } from '@heroicons/vue/24/outline'
-import { useClipboard } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -229,13 +227,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { copy } = useClipboard()
-
-const copyValue = (value: string) => {
-  if (!value) return
-  copy(value)
-  showNotification({ content: 'copySuccess', type: 'alert-success', timeout: 2000 })
-}
 
 const addressRows = computed(() => {
   const rows: { label: string; value: string }[] = []
@@ -292,14 +283,6 @@ const detailRows = computed(() => {
   return rows
 })
 
-const showSshActions = computed(
-  () =>
-    !props.isSelf &&
-    props.peer.online &&
-    props.peer.sshHostKeys.length > 0 &&
-    props.peer.tailscaleIPs.length > 0,
-)
-
 const hasRememberedSsh = computed(() => Boolean(sshPrefs.value[props.peer.stableID]?.remember))
 
 // --- Ping ---
@@ -327,7 +310,6 @@ const startPing = async () => {
   const ip = pingTargetIP.value
   if (!ip) return
 
-  const originSession = tailscaleSessionId.value
   stopPing(true)
   const controller = new AbortController()
   pingController = controller
@@ -338,9 +320,8 @@ const startPing = async () => {
       props.endpoint.endpointTag,
       ip,
       controller.signal,
-      originSession,
     )) {
-      if (controller.signal.aborted || originSession !== tailscaleSessionId.value) break
+      if (controller.signal.aborted) break
       if (res.error) {
         pingError.value = res.error
         continue
@@ -352,13 +333,7 @@ const startPing = async () => {
       }
     }
   } catch (error) {
-    if (!controller.signal.aborted && originSession === tailscaleSessionId.value) {
-      showNotification({
-        content: getRequestErrorMessage(error),
-        type: 'alert-error',
-        plainText: true,
-      })
-    }
+    if (!controller.signal.aborted) notifyRequestError(error)
   } finally {
     if (pingController === controller) {
       pingController = null
@@ -405,19 +380,13 @@ watch(isOpen, (open) => {
   }
 })
 
+// The ping section hides when the peer goes offline; do not keep pinging behind it.
 watch(
-  () => props.peer.stableID,
-  () => {
-    stopPing(true)
-    isDragging.value = false
+  () => props.peer.online,
+  (online) => {
+    if (!online) stopPing(true)
   },
 )
-
-watch(tailscaleSessionId, () => {
-  stopPing(true)
-  isDragging.value = false
-  isOpen.value = false
-})
 
 onBeforeUnmount(() => {
   stopPing(false)
