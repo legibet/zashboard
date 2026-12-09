@@ -32,6 +32,8 @@ export const disconnectAll = (filter?: ConnectionsFilter) =>
 
 export const blockConnectionById = (id: string) => driver().connections.block(id)
 
+const CLOSED_LIMIT = 500
+
 let cancel: (() => void) | undefined
 
 export const initConnections = () => {
@@ -66,7 +68,10 @@ export const initConnections = () => {
       return connection
     })
 
-    const closed = Array.from(previousMap.values())
+    // A connection that closed while the stream was down comes back in pastClosed, and only
+    // that record has its final totals.
+    const finals = new Map(payload.pastClosed?.map((raw) => [raw.id, raw as Connection]))
+    const closed = Array.from(previousMap.values(), (c) => finals.get(c.id) ?? c)
     previousMap = currentMap
 
     if (isPaused.value) return
@@ -79,10 +84,12 @@ export const initConnections = () => {
         (connection) => !known.has(connection.id) && !currentMap.has(connection.id),
       ) as Connection[]
     const batch = closed.concat(unseen(payload.closed))
-    const listed = unseen(payload.pastClosed).concat(batch)
+    // pastClosed runs oldest to newest. Rows older than the list keeps must not push out
+    // newer ones that are already listed.
+    const listed = unseen(payload.pastClosed?.slice(-CLOSED_LIMIT)).concat(batch)
 
     if (listed.length > 0) {
-      closedConnections.value = closedConnections.value.concat(listed).slice(-500)
+      closedConnections.value = closedConnections.value.concat(listed).slice(-CLOSED_LIMIT)
     }
     if (batch.length > 0) {
       closedBatch.value = batch

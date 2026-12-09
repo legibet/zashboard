@@ -1,5 +1,6 @@
 import { notifyRequestError } from '@/helper/request-error'
 import { automaticDisconnection } from '@/store/settings'
+import { activeBackend } from '@/store/setup'
 import type { Config, DNSQuery } from '@/types'
 import { ref } from 'vue'
 import { can } from './backend'
@@ -37,6 +38,8 @@ export const updateConfigs = async (cfg: Record<string, string | boolean | objec
 }
 
 export const switchMode = async (mode: string) => {
+  const backend = activeBackend.value
+
   try {
     await updateConfigs({ mode })
   } catch (e) {
@@ -44,6 +47,8 @@ export const switchMode = async (mode: string) => {
     fetchConfigs().catch(() => {})
     return
   }
+
+  if (activeBackend.value !== backend) return
 
   // sing-box leaves existing connections on the route the old mode gave them.
   if (can('disconnectOnModeChange') && automaticDisconnection.value) {

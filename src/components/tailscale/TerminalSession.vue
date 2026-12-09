@@ -259,8 +259,10 @@ onMounted(() => {
       hostKeys: props.session.hostKeys,
     },
     (msg) => {
-      if (disposed || ended) return
+      if (disposed) return
       const payload = msg.message
+      // Output can trail the exit message: the server sends the two independently.
+      if (ended && payload.case !== 'output') return
       switch (payload.case) {
         case 'authBanner': {
           const text = payload.value.message.replace(/\r?\n/g, '\r\n')

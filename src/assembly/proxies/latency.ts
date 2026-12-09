@@ -190,8 +190,11 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
         timeout,
       )
 
+      // dae reports the leaf nodes, the others the group's direct members.
       all?.forEach((name) => {
-        IPv6Map.value[getNowProxyNodeName(name)] = ipv6LatencyResult[name] > NOT_CONNECTED
+        const now = getNowProxyNodeName(name)
+
+        IPv6Map.value[now] = (ipv6LatencyResult[name] ?? ipv6LatencyResult[now]) > NOT_CONNECTED
       })
     } catch {
       all?.forEach((name) => {

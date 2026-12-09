@@ -457,6 +457,8 @@ const subscribeConnections = (): Stream<ConnectionsPayload> => {
             break
           }
           case ConnectionEventType.CONNECTION_EVENT_CLOSED:
+            // The server can report one close twice, the second time after the row is gone.
+            if (!conns.has(event.id)) break
             if (event.connection) {
               conns.set(event.id, event.connection)
               closing.push(event.id)
