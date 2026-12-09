@@ -381,7 +381,7 @@ const asSingbox = (connection: Connection) => connection as PbConnection
 const getNetwork = (c: PbConnection) => {
   const [, destinationPort] = splitHostPort(c.destination)
 
-  if ((destinationPort === '443' || c.domain) && c.network === 'udp') {
+  if (c.network === 'udp' && (c.protocol === 'quic' || destinationPort === '443')) {
     return 'quic'
   }
 
@@ -397,6 +397,8 @@ const accessor: ConnectionAccessor = {
   },
   download: (connection) => Number(asSingbox(connection).downlinkTotal),
   upload: (connection) => Number(asSingbox(connection).uplinkTotal),
+  downloadSpeed: (connection) => Number(asSingbox(connection).downlink),
+  uploadSpeed: (connection) => Number(asSingbox(connection).uplink),
   start: (connection) => Number(asSingbox(connection).createdAt),
   rule: (connection) => asSingbox(connection).rule,
   rulePayload: () => '',
@@ -444,59 +446,66 @@ const accessor: ConnectionAccessor = {
 const subscribeConnections = (): Stream<ConnectionsPayload> => {
   const data = shallowRef<ConnectionsPayload>()
   const conns = new Map<string, PbConnection>()
-  let newlyClosed: PbConnection[] = []
+  let closing: string[] = []
+  let pastClosed: PbConnection[] = []
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const recordClosed = (id: string, snapshot?: PbConnection) => {
-    const entry = snapshot ?? conns.get(id)
-    conns.delete(id)
-    if (entry) newlyClosed.push({ ...entry })
+  const scheduleEmit = () => {
+    timer ??= setTimeout(emit, 100)
   }
 
   const emit = () => {
     timer = null
     data.value = {
       connections: Array.from(conns.values(), (entry) => ({ ...entry })),
-      closed: newlyClosed,
+      pastClosed,
     }
-    newlyClosed = []
-  }
+    pastClosed = []
 
-  const scheduleEmit = () => {
-    if (timer) return
-    timer = setTimeout(emit, 100)
+    // A closing connection is emitted once more with its final totals and dropped from the
+    // next payload, which is where the assembly sees it close.
+    if (closing.length > 0) {
+      for (const id of closing) conns.delete(id)
+      closing = []
+      scheduleEmit()
+    }
   }
 
   const handle = subscribeSingboxStream<ConnectionEvents>('connections', (msg) => {
     if (msg.reset) {
       conns.clear()
+      closing = []
     }
 
     for (const event of msg.events) {
       switch (event.type) {
         case ConnectionEventType.CONNECTION_EVENT_NEW:
-          if (event.connection) {
-            if (event.connection.closedAt > 0n) recordClosed(event.id, event.connection)
-            else conns.set(event.id, event.connection)
+          // Only the reset frame carries closed connections: the ones the server still remembers.
+          if (!event.connection) break
+          if (event.connection.closedAt > 0n) pastClosed.push(event.connection)
+          else conns.set(event.id, event.connection)
+          break
+        case ConnectionEventType.CONNECTION_EVENT_UPDATE: {
+          // Deltas cover one INTERVAL (1s), so they double as the per-second rate.
+          const prev = conns.get(event.id)
+          if (prev) {
+            conns.set(event.id, {
+              ...prev,
+              uplink: event.uplinkDelta,
+              downlink: event.downlinkDelta,
+              uplinkTotal: prev.uplinkTotal + event.uplinkDelta,
+              downlinkTotal: prev.downlinkTotal + event.downlinkDelta,
+            })
           }
           break
-        case ConnectionEventType.CONNECTION_EVENT_UPDATE:
-          if (event.connection) {
-            if (event.connection.closedAt > 0n) recordClosed(event.id, event.connection)
-            else conns.set(event.id, event.connection)
-          } else {
-            const prev = conns.get(event.id)
-            if (prev) {
-              conns.set(event.id, {
-                ...prev,
-                uplinkTotal: prev.uplinkTotal + event.uplinkDelta,
-                downlinkTotal: prev.downlinkTotal + event.downlinkDelta,
-              })
-            }
-          }
-          break
+        }
         case ConnectionEventType.CONNECTION_EVENT_CLOSED:
-          recordClosed(event.id, event.connection)
+          if (event.connection) {
+            conns.set(event.id, event.connection)
+            closing.push(event.id)
+          } else {
+            conns.delete(event.id)
+          }
           break
       }
     }

@@ -38,6 +38,8 @@ export interface RulesPayload {
 export interface ConnectionsPayload {
   connections: ConnectionRawMessage[]
   closed?: ConnectionRawMessage[]
+  // Connections that had already closed before this subscription: listed, never counted as history.
+  pastClosed?: ConnectionRawMessage[]
   downloadTotal?: number
   uploadTotal?: number
 }
@@ -74,6 +76,9 @@ export interface ConnectionAccessor {
   chains(connection: Connection): string[]
   download(connection: Connection): number
   upload(connection: Connection): number
+  // Rates reported by the backend. Without them the speed is the change in totals between payloads.
+  downloadSpeed?(connection: Connection): number
+  uploadSpeed?(connection: Connection): number
   start(connection: Connection): string | number
   rule(connection: Connection): string
   rulePayload(connection: Connection): string

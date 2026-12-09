@@ -3,7 +3,7 @@ import { CONNECTIONS_TABLE_ACCESSOR_KEY, PROXY_CHAIN_DIRECTION } from '@/constan
 import { getIPLabelFromMap } from '@/helper/source-ip'
 import { fromNow, prettyBytesHelper } from '@/helper/utils'
 import { autoDisconnectIdleUDP, autoDisconnectIdleUDPTime } from '@/store/settings'
-import type { Connection } from '@/types'
+import type { Connection, ConnectionRawMessage } from '@/types'
 import { watchOnce } from '@vueuse/core'
 import dayjs from 'dayjs'
 import * as ipaddr from 'ipaddr.js'
@@ -54,12 +54,12 @@ export const initConnections = () => {
       const connection = raw as Connection
       const previous = previousMap.get(connection.id)
 
-      connection.downloadSpeed = previous
-        ? accessor.download(connection) - accessor.download(previous)
-        : 0
-      connection.uploadSpeed = previous
-        ? accessor.upload(connection) - accessor.upload(previous)
-        : 0
+      connection.downloadSpeed =
+        accessor.downloadSpeed?.(connection) ??
+        (previous ? accessor.download(connection) - accessor.download(previous) : 0)
+      connection.uploadSpeed =
+        accessor.uploadSpeed?.(connection) ??
+        (previous ? accessor.upload(connection) - accessor.upload(previous) : 0)
 
       previousMap.delete(connection.id)
       currentMap.set(connection.id, connection)
@@ -73,16 +73,18 @@ export const initConnections = () => {
 
     activeConnections.value = active
 
-    const known = new Set(closedConnections.value.map((connection) => connection.id))
-    const reported = (payload.closed ?? []).filter(
-      (connection) => !known.has(connection.id) && !currentMap.has(connection.id),
-    ) as Connection[]
-    const batch = closed.concat(
-      reported.filter((connection) => !closed.some((item) => item.id === connection.id)),
-    )
+    const known = new Set(closedConnections.value.concat(closed).map((connection) => connection.id))
+    const unseen = (connections: ConnectionRawMessage[] = []) =>
+      connections.filter(
+        (connection) => !known.has(connection.id) && !currentMap.has(connection.id),
+      ) as Connection[]
+    const batch = closed.concat(unseen(payload.closed))
+    const listed = unseen(payload.pastClosed).concat(batch)
 
+    if (listed.length > 0) {
+      closedConnections.value = closedConnections.value.concat(listed).slice(-500)
+    }
     if (batch.length > 0) {
-      closedConnections.value = closedConnections.value.concat(batch).slice(-500)
       closedBatch.value = batch
     }
   })
