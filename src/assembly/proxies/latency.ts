@@ -95,7 +95,10 @@ const testLatencyOneByOneWithTip = async (
   groupName?: string,
 ) => {
   const total = nodes.length
-  const runLimit = can('progressiveGroupTest') ? progressiveLimiter : limiter
+  const progressive = can('progressiveGroupTest')
+  const runLimit = progressive ? progressiveLimiter : limiter
+  // sing-box node tests include optional multiplex warm-up and a 250ms snapshot throttle.
+  const timeout = Math.min(progressive ? 3000 : 2000, speedtestTimeout.value)
   let testDone = 0
   let testFailed = 0
 
@@ -103,11 +106,7 @@ const testLatencyOneByOneWithTip = async (
     nodes.map((name) =>
       runLimit(async () => {
         try {
-          const delay = await latencyTestForSingle(
-            name,
-            url,
-            Math.min(2000, speedtestTimeout.value),
-          )
+          const delay = await latencyTestForSingle(name, url, timeout)
 
           setHistory(name, delay, groupName)
         } catch {

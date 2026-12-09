@@ -7,9 +7,9 @@
       @touchstart.passive="onTouchStart"
       @touchmove="onTouchMove"
     />
-    <!-- Touch keyboards lack Esc/Ctrl/Tab/arrows; offer them while the terminal has focus. -->
+    <!-- Touch keyboards lack Esc/Ctrl/Tab/arrows; keep them visible on touch devices. -->
     <TerminalSymbolBar
-      v-if="active && isCoarsePointer && focused"
+      v-if="active && isCoarsePointer"
       :modifiers="modifiers"
       @modifier="onModifier"
       @key="onSymbolKey"
@@ -33,7 +33,7 @@ import {
   type TerminalKey,
 } from '@/helper/terminal-keys'
 import { themeColorScheme } from '@/helper/theme'
-import { useFocusWithin, useMediaQuery } from '@vueuse/core'
+import { useMediaQuery } from '@vueuse/core'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -72,7 +72,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const containerRef = ref<HTMLElement | null>(null)
-const { focused } = useFocusWithin(containerRef)
 const isCoarsePointer = useMediaQuery('(pointer: coarse)')
 const modifiers = ref<Modifiers>({ ctrl: 'off', alt: 'off' })
 
@@ -127,7 +126,6 @@ const onSymbolKey = (key: TerminalKey) => {
     sendInput(encodeSpecial(key.id, modifiers.value, applicationCursor()))
     modifiers.value = consumeArmed(modifiers.value)
   }
-  terminal?.focus()
 }
 
 const onPaste = async () => {
@@ -140,7 +138,6 @@ const onPaste = async () => {
   } catch {
     // Clipboard access may be blocked by browser permissions.
   }
-  terminal?.focus()
 }
 
 const onTouchStart = (event: TouchEvent) => {
