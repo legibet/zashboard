@@ -1,5 +1,9 @@
+import { notifyRequestError } from '@/helper/request-error'
+import { automaticDisconnection } from '@/store/settings'
 import type { Config, DNSQuery } from '@/types'
 import { ref } from 'vue'
+import { can } from './backend'
+import { activeConnections, connectionAccessor, disconnectById } from './connections'
 import { driver } from './driver'
 
 export const defaultConfig: Config = {
@@ -30,6 +34,27 @@ export const fetchConfigs = async () => {
 export const updateConfigs = async (cfg: Record<string, string | boolean | object | number>) => {
   await driver().config.patch(cfg)
   fetchConfigs()
+}
+
+export const switchMode = async (mode: string) => {
+  try {
+    await updateConfigs({ mode })
+  } catch (e) {
+    notifyRequestError(e)
+    fetchConfigs().catch(() => {})
+    return
+  }
+
+  // sing-box leaves existing connections on the route the old mode gave them.
+  if (can('disconnectOnModeChange') && automaticDisconnection.value) {
+    const accessor = connectionAccessor()
+
+    for (const connection of activeConnections.value) {
+      if (accessor.rule(connection).includes('clash_mode')) {
+        disconnectById(connection.id).catch(() => {})
+      }
+    }
+  }
 }
 
 export const reloadConfigs = () => driver().config.reload()

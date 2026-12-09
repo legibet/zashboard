@@ -1,6 +1,5 @@
 import { can } from '@/assembly/backend'
-import { configs, updateConfigs } from '@/assembly/config'
-import { activeConnections, connectionAccessor, disconnectById } from '@/assembly/connections'
+import { configs, switchMode } from '@/assembly/config'
 import {
   allProxiesLatencyTest,
   fetchProxies,
@@ -92,19 +91,6 @@ export default defineComponent({
       return every(modeList.value, (mode) => defaultModes.includes(mode.toLowerCase()))
     })
 
-    const handlerModeChange = (mode: string) => {
-      updateConfigs({ mode })
-      if (can('disconnectOnModeChange') && automaticDisconnection.value) {
-        const accessor = connectionAccessor()
-
-        activeConnections.value.forEach((connection) => {
-          if (accessor.rule(connection).includes('clash_mode')) {
-            disconnectById(connection.id).catch(() => {})
-          }
-        })
-      }
-    }
-
     const handlerClickLatencyTestAll = async () => {
       if (isAllLatencyTesting.value) return
       isAllLatencyTesting.value = true
@@ -174,12 +160,12 @@ export default defineComponent({
             <ArrowPathIcon class={['h-4 w-4', isUpgrading.value && 'animate-spin']} />
           </button>
         )
-      const modeSelect = configs.value && can('configPatch') && (
+      const modeSelect = configs.value && can('modeSwitch') && (
         <SelectInput
           class={['select select-sm', isLargeCtrlsBar.value ? 'min-w-40' : 'min-w-24']}
           modelValue={configs.value.mode}
           onUpdate:modelValue={(value) => (configs.value!.mode = value as string)}
-          onChange={(value) => handlerModeChange(value as string)}
+          onChange={(value) => switchMode(value as string)}
           options={modeList.value.map((value) => ({
             value,
             label: needTranslateModes.value ? t(value.toLowerCase()) : value,

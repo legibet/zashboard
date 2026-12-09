@@ -77,7 +77,7 @@
         </SettingItem>
         <SettingItem
           :setting-key="k.ipv6Test"
-          :when="can('customTestUrl')"
+          :when="can('ipv6Test')"
         >
           <div class="setting-item-label">
             {{ $t('ipv6Test') }}

@@ -40,6 +40,7 @@ export type Cap =
   | 'independentLatency'
   | 'coreUpdateCheck'
   | 'configPatch'
+  | 'modeSwitch'
   | 'traceLogLevel'
   | 'extraLogLevels'
   | 'silentLogLevel'
@@ -62,6 +63,7 @@ export type Cap =
   | 'connectionsClose'
   | 'connectionsFilterClose'
   | 'customTestUrl'
+  | 'ipv6Test'
   | 'nodeLatencyTest'
   | 'progressiveGroupTest'
   | 'metricsHistory'
@@ -100,6 +102,7 @@ const clashCaps = computed<Caps>(() => {
     independentLatency: mihomoOrForkCore,
     coreUpdateCheck: mihomo,
     configPatch: mihomo,
+    modeSwitch: mihomo || singbox,
 
     traceLogLevel: honk || singbox,
     extraLogLevels: singbox,
@@ -120,6 +123,7 @@ const clashCaps = computed<Caps>(() => {
     dnsQuery: true,
     connectionsClose: true,
     customTestUrl: true,
+    ipv6Test: true,
     nodeLatencyTest: true,
   }
 })
@@ -136,6 +140,7 @@ const singboxCaps = computed<Caps>(() => ({
   connectionsClose: true,
   backendEvents: true,
   startedAt: true,
+  modeSwitch: true,
   disconnectOnModeChange: true,
   tailscale: hasTailscaleEndpoints.value,
   taildrop: apiVersion.value >= 4,
@@ -156,6 +161,7 @@ const daeCaps = computed<Caps>(() => {
 
     rules: true,
     latencyTest: resources?.probes?.available === true,
+    ipv6Test: resources?.probes?.available === true,
     proxyProviderUpdate: resources?.providers?.can_refresh === true,
     flushDNSCache: resources?.dns_cache?.flush === true,
     dnsQuery: resources?.dns_query?.available === true,
