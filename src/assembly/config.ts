@@ -29,7 +29,12 @@ export const defaultConfig: Config = {
 export const configs = ref<Config>({ ...defaultConfig })
 
 export const fetchConfigs = async () => {
-  configs.value = await driver().config.fetch()
+  const backend = activeBackend.value
+  const next = await driver().config.fetch()
+
+  if (activeBackend.value !== backend) return
+
+  configs.value = next
 }
 
 export const updateConfigs = async (cfg: Record<string, string | boolean | object | number>) => {

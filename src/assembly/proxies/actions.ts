@@ -97,7 +97,8 @@ export const handlerProxySelect = async (proxyGroupName: string, proxyName: stri
     }
     if (proxyGroup.now === proxyName) {
       await fetchProxies()
-      if (proxyGroup.now === proxyName) return
+      // The refresh replaces proxyMap, so the group read above is stale.
+      if (proxyMap.value[proxyGroupName]?.now === proxyName) return
     }
 
     await driver().proxies.select(proxyGroupName, proxyName)
