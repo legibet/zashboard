@@ -21,14 +21,6 @@ export const serverStream = <Req extends DescMessage, Res extends DescMessage>(
   signal: AbortSignal,
 ): AsyncIterable<MessageShape<Res>> => ({
   [Symbol.asyncIterator]() {
-    if (signal.aborted) {
-      const done = async (): Promise<IteratorResult<MessageShape<Res>>> => ({
-        value: undefined,
-        done: true,
-      })
-      return { next: done, return: done }
-    }
-
     const backend = activeBackend.value
     const baseUrl = backend?.type === 'singbox' ? getUrlFromBackend(backend) : ''
     if (!backend || !baseUrl) throw new Error('sing-box backend unavailable')
