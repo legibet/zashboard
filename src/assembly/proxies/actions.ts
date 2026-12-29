@@ -85,23 +85,33 @@ export const fetchProxies = async () => {
   }
 }
 
+const isProxyGroupSelectable = (proxyGroup?: Proxy): proxyGroup is Proxy =>
+  Boolean(
+    proxyGroup &&
+    proxyGroup.selectable !== false &&
+    proxyGroup.type.toLowerCase() !== PROXY_TYPE.LoadBalance,
+  )
+
 export const handlerProxySelect = async (proxyGroupName: string, proxyName: string) => {
   try {
     const proxyGroup = proxyMap.value[proxyGroupName]
 
-    if (
-      proxyGroup.selectable === false ||
-      proxyGroup.type.toLowerCase() === PROXY_TYPE.LoadBalance
-    ) {
+    if (!isProxyGroupSelectable(proxyGroup)) {
       return
     }
     if (proxyGroup.now === proxyName) {
       await fetchProxies()
-      if (proxyGroup.now === proxyName) return
+      const refreshedProxyGroup = proxyMap.value[proxyGroupName]
+
+      if (!isProxyGroupSelectable(refreshedProxyGroup) || refreshedProxyGroup.now === proxyName) {
+        return
+      }
     }
 
     await driver().proxies.select(proxyGroupName, proxyName)
-    proxyMap.value[proxyGroupName].now = proxyName
+    if (proxyMap.value[proxyGroupName]) {
+      proxyMap.value[proxyGroupName].now = proxyName
+    }
 
     if (automaticDisconnection.value) {
       activeConnections.value
