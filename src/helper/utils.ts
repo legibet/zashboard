@@ -52,9 +52,9 @@ export const getDashboardSettingsFromStorage = () => {
 }
 
 export const applyDashboardSettingsToStorage = (settings: Record<string, unknown>) => {
-  for (const [key, value] of Object.entries(settings)) {
-    if (key.startsWith('config/') && typeof value === 'string') {
-      localStorage.setItem(key, value)
+  for (const key in settings) {
+    if (key.startsWith('config/')) {
+      localStorage.setItem(key, settings[key] as string)
     }
   }
 }
