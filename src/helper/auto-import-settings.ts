@@ -111,14 +111,6 @@ export const syncSettingsFromCore = async ({
   location.reload()
   return true
 }
-const getImportOverriddenKeys = (settings: Record<string, unknown>) => {
-  return Object.keys(settings).filter((key) => {
-    if (key === IMPORT_SETTINGS_URL_KEY && !settings[key]) {
-      return false
-    }
-    return localStorage.getItem(key) !== (settings[key] as string)
-  })
-}
 
 export const importSettingsFromUrl = async ({
   force = false,
@@ -158,9 +150,14 @@ export const importSettingsFromUrl = async ({
     return false
   }
 
+  // An empty URL in the file must not clear the one it was loaded from.
+  if (!settings[IMPORT_SETTINGS_URL_KEY]) {
+    delete settings[IMPORT_SETTINGS_URL_KEY]
+  }
+
   if (
     confirm &&
-    !(await confirmSettingsOverride(getImportOverriddenKeys(settings), 'importSettingsConfirm'))
+    !(await confirmSettingsOverride(getOverriddenSettingKeys(settings), 'importSettingsConfirm'))
   ) {
     autoImportSettingsHash.value = newHash
     return false
@@ -171,12 +168,7 @@ export const importSettingsFromUrl = async ({
   })
   autoImportSettingsHash.value = newHash
 
-  for (const key in settings) {
-    if (key === IMPORT_SETTINGS_URL_KEY && !settings[key]) {
-      continue
-    }
-    localStorage.setItem(key, settings[key] as string)
-  }
+  applyDashboardSettingsToStorage(settings)
   location.reload()
   return true
 }
