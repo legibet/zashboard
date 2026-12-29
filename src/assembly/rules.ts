@@ -1,3 +1,4 @@
+import { activeBackend } from '@/store/setup'
 import type { Rule, RuleProvider } from '@/types'
 import { ref } from 'vue'
 import { can } from './backend'
@@ -13,7 +14,10 @@ export const fetchRules = async () => {
     return
   }
 
+  const backend = activeBackend.value
   const payload = await driver().rules.fetch()
+
+  if (activeBackend.value !== backend) return
 
   rules.value = payload.rules
   ruleProviderList.value = payload.providers
