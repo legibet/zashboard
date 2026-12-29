@@ -12,9 +12,9 @@ import type {
   Rule,
   RuleProvider,
 } from '@/types'
+import { useWebSocket } from '@vueuse/core'
 import axios from 'axios'
 import { debounce } from 'lodash'
-import ReconnectingWebSocket from 'reconnectingwebsocket'
 import { shallowRef } from 'vue'
 import './http'
 
@@ -139,17 +139,18 @@ export const createClashWebSocket = <T>(url: string, searchParams?: Record<strin
   }
 
   const data = shallowRef<T>()
-  const websocket = new ReconnectingWebSocket(resurl.toString())
-
-  const close = () => {
-    websocket.close()
-  }
-
-  const messageHandler = ({ data: message }: { data: string }) => {
+  const messageHandler = (_: WebSocket, { data: message }: MessageEvent<string>) => {
     data.value = JSON.parse(message)
   }
 
-  websocket.onmessage = url === 'logs' ? messageHandler : debounce(messageHandler, 100)
+  const { close } = useWebSocket(resurl.toString(), {
+    // Streams outlive any component scope, so the caller closes them.
+    autoClose: false,
+    autoReconnect: {
+      delay: (retries) => Math.min(1000 * 1.5 ** (retries - 1), 30000),
+    },
+    onMessage: url === 'logs' ? messageHandler : debounce(messageHandler, 100),
+  })
 
   return {
     data,
