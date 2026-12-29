@@ -554,9 +554,9 @@ const toLog = (item: PbLogMessage, startedAt: number): Log => {
   }
 }
 
-const fetchStartedAt = async () => {
+const fetchStartedAt = async (signal?: AbortSignal) => {
   try {
-    return Number((await getSingboxClient().getStartedAt({})).startedAt)
+    return Number((await getSingboxClient().getStartedAt({}, { signal })).startedAt)
   } catch {
     return 0
   }
@@ -572,7 +572,8 @@ const subscribeLogs = (
   // Line times count from the start of the process, which a reconnect may find restarted.
   return runStream(
     async function* (signal) {
-      const startedAt = await fetchStartedAt()
+      const startedAt = await fetchStartedAt(signal)
+      if (signal.aborted) return
 
       for await (const msg of serverStream(method.subscribeLog, {}, signal)) {
         yield { msg, startedAt }
