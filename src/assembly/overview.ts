@@ -1,10 +1,8 @@
-import { activeBackend } from '@/store/setup'
 import type { HonkStats } from '@/types'
 import { ref, shallowRef, watch } from 'vue'
 import { can } from './backend'
 import { activeConnections, downloadTotal, uploadTotal } from './connections'
 import { driver } from './driver'
-import { getSessionGeneration } from './session'
 
 const trafficStream = () => driver().metrics.traffic()
 
@@ -47,27 +45,13 @@ const toHistoryPoints = (samples: { at: number; value: number }[]): HistoryPoint
     .slice(-savedPoints)
     .map((sample) => ({ name: sample.at, value: [sample.at, sample.value] as [number, number] }))
 
-let historyRequestSeq = 0
-
 const seedHistory = async () => {
-  const session = getSessionGeneration()
-  const backendUuid = activeBackend.value?.uuid
-  const requestSeq = ++historyRequestSeq
   const history = driver().metrics.history
 
   if (!history || !can('metricsHistory')) return
 
   try {
     const samples = await history()
-
-    if (
-      requestSeq !== historyRequestSeq ||
-      session !== getSessionGeneration() ||
-      activeBackend.value?.uuid !== backendUuid
-    ) {
-      return
-    }
-
     const download = toHistoryPoints(samples.download)
 
     if (!download.length) return
@@ -148,8 +132,6 @@ export const initSatistic = () => {
 }
 
 export const stopSatistic = () => {
-  historyRequestSeq += 1
-  honkStatsRequestSeq += 1
   cancel?.()
   cancel = undefined
   memory.value = 0
@@ -159,7 +141,6 @@ export const stopSatistic = () => {
   uploadSpeedHistory.value = makeInitValue()
   memoryHistory.value = makeInitValue()
   connectionsHistory.value = makeInitValue()
-  honkStats.value = undefined
 }
 
 export const honkStats = shallowRef<HonkStats>()
@@ -167,39 +148,16 @@ export const honkStats = shallowRef<HonkStats>()
 const POLL_INTERVAL = 5000
 
 let timer: ReturnType<typeof setInterval> | undefined
-let honkStatsRequestSeq = 0
 
 export const fetchHonkStats = async () => {
-  const session = getSessionGeneration()
-  const backendUuid = activeBackend.value?.uuid
-  const requestSeq = ++honkStatsRequestSeq
-
   if (!can('runtimeStats')) {
     honkStats.value = undefined
     return
   }
 
   try {
-    const next = await driver().metrics.fetchRuntimeStats()
-
-    if (
-      requestSeq !== honkStatsRequestSeq ||
-      session !== getSessionGeneration() ||
-      activeBackend.value?.uuid !== backendUuid
-    ) {
-      return
-    }
-
-    honkStats.value = next
+    honkStats.value = await driver().metrics.fetchRuntimeStats()
   } catch {
-    if (
-      requestSeq !== honkStatsRequestSeq ||
-      session !== getSessionGeneration() ||
-      activeBackend.value?.uuid !== backendUuid
-    ) {
-      return
-    }
-
     honkStats.value = undefined
   }
 }
@@ -212,7 +170,6 @@ export const startHonkStats = () => {
 }
 
 export const stopHonkStats = () => {
-  honkStatsRequestSeq += 1
   if (timer) {
     clearInterval(timer)
     timer = undefined

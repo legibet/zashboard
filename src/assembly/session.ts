@@ -19,10 +19,6 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined
 let activeDriver: Driver | undefined
 let sessionSeq = 0
 
-export function getSessionGeneration() {
-  return sessionSeq
-}
-
 const scheduleRefresh = () => {
   clearTimeout(refreshTimer)
   refreshTimer = setTimeout(() => {

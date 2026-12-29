@@ -6,7 +6,6 @@ import { ref } from 'vue'
 import { can } from './backend'
 import { activeConnections, connectionAccessor, disconnectById } from './connections'
 import { driver } from './driver'
-import { getSessionGeneration } from './session'
 
 export const defaultConfig: Config = {
   port: 0,
@@ -29,22 +28,11 @@ export const defaultConfig: Config = {
 
 export const configs = ref<Config>({ ...defaultConfig })
 
-let configsRequestSeq = 0
-
 export const fetchConfigs = async () => {
-  const session = getSessionGeneration()
-  const backendUuid = activeBackend.value?.uuid
-  const requestSeq = ++configsRequestSeq
-
+  const backend = activeBackend.value
   const next = await driver().config.fetch()
 
-  if (
-    requestSeq !== configsRequestSeq ||
-    session !== getSessionGeneration() ||
-    activeBackend.value?.uuid !== backendUuid
-  ) {
-    return
-  }
+  if (activeBackend.value !== backend) return
 
   configs.value = next
 }
