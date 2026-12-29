@@ -12,6 +12,7 @@ import type {
   Rule,
   RuleProvider,
 } from '@/types'
+import { useWebSocket } from '@vueuse/core'
 import axios from 'axios'
 import { debounce } from 'lodash'
 import { shallowRef } from 'vue'
@@ -125,10 +126,6 @@ export const queryDNSAPI = (params: { name: string; type: string }) => {
   })
 }
 
-const WS_RECONNECT_INITIAL_DELAY = 1000
-const WS_RECONNECT_MAX_DELAY = 30000
-const WS_RECONNECT_DECAY = 1.5
-
 export const createClashWebSocket = <T>(url: string, searchParams?: Record<string, string>) => {
   const backend = activeBackend.value!
   const resurl = new URL(`${getUrlFromBackend(backend).replace('http', 'ws')}/${url}`)
@@ -141,75 +138,19 @@ export const createClashWebSocket = <T>(url: string, searchParams?: Record<strin
     })
   }
 
-  const wsUrl = resurl.toString()
   const data = shallowRef<T>()
-  let closed = false
-  let ws: WebSocket | null = null
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  let reconnectAttempts = 0
-
-  const messageHandler = ({ data: message }: MessageEvent<string>) => {
-    if (closed) return
+  const messageHandler = (_: WebSocket, { data: message }: MessageEvent<string>) => {
     data.value = JSON.parse(message)
   }
 
-  const debouncedMessageHandler = url === 'logs' ? null : debounce(messageHandler, 100)
-  const onMessage = debouncedMessageHandler ?? messageHandler
-
-  const connect = () => {
-    if (closed) return
-
-    const socket = new WebSocket(wsUrl)
-    ws = socket
-
-    socket.onopen = () => {
-      if (closed) return
-      reconnectAttempts = 0
-    }
-
-    socket.onmessage = onMessage
-
-    socket.onclose = () => {
-      if (ws === socket) {
-        ws = null
-      }
-      if (closed) return
-
-      const delay = Math.min(
-        WS_RECONNECT_INITIAL_DELAY * WS_RECONNECT_DECAY ** reconnectAttempts,
-        WS_RECONNECT_MAX_DELAY,
-      )
-      reconnectAttempts += 1
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null
-        connect()
-      }, delay)
-    }
-  }
-
-  const close = () => {
-    if (closed) return
-    closed = true
-
-    if (reconnectTimer !== null) {
-      clearTimeout(reconnectTimer)
-      reconnectTimer = null
-    }
-
-    debouncedMessageHandler?.cancel()
-
-    if (ws) {
-      const socket = ws
-      ws = null
-      socket.onopen = null
-      socket.onmessage = null
-      socket.onclose = null
-      socket.onerror = null
-      socket.close()
-    }
-  }
-
-  connect()
+  const { close } = useWebSocket(resurl.toString(), {
+    // Streams outlive any component scope, so the caller closes them.
+    autoClose: false,
+    autoReconnect: {
+      delay: (retries) => Math.min(1000 * 1.5 ** (retries - 1), 30000),
+    },
+    onMessage: url === 'logs' ? messageHandler : debounce(messageHandler, 100),
+  })
 
   return {
     data,
