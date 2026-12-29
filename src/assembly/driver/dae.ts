@@ -26,8 +26,10 @@ import {
   waitForDaeOperation,
 } from '@/api/dae'
 import { proxyMap, proxyProviederList } from '@/assembly/proxies/state'
+import { getSessionGeneration } from '@/assembly/session'
 import { IPV6_TEST_URL, LOG_LEVEL } from '@/constant'
 import { showNotification } from '@/helper/notification'
+import { activeBackend } from '@/store/setup'
 import type {
   Connection,
   DaeConnection,
@@ -503,17 +505,51 @@ export const runtimeSample = shallowRef<DaeRuntime>()
 
 let runtimeSubscribers = 0
 let runtimeGeneration = 0
+let runtimeRequestSeq = 0
 let runtimeTimer: ReturnType<typeof setTimeout> | undefined
+
+export const fetchRuntime = async () => {
+  const session = getSessionGeneration()
+  const backendUuid = activeBackend.value?.uuid
+  const requestSeq = ++runtimeRequestSeq
+
+  const runtime = await fetchDaeRuntimeAPI()
+
+  if (
+    requestSeq !== runtimeRequestSeq ||
+    session !== getSessionGeneration() ||
+    activeBackend.value?.uuid !== backendUuid
+  ) {
+    return runtimeSample.value
+  }
+
+  runtimeSample.value = runtime
+
+  return runtimeSample.value
+}
 
 export const acquireRuntime = () => {
   if (++runtimeSubscribers === 1) {
     const generation = ++runtimeGeneration
     const tick = async () => {
-      try {
-        const runtime = await fetchDaeRuntimeAPI()
+      if (activeBackend.value?.type === 'dae') {
+        const session = getSessionGeneration()
+        const backendUuid = activeBackend.value.uuid
+        const requestSeq = ++runtimeRequestSeq
 
-        if (generation === runtimeGeneration) runtimeSample.value = runtime
-      } catch {}
+        try {
+          const runtime = await fetchDaeRuntimeAPI()
+
+          if (
+            generation === runtimeGeneration &&
+            requestSeq === runtimeRequestSeq &&
+            session === getSessionGeneration() &&
+            activeBackend.value?.uuid === backendUuid
+          ) {
+            runtimeSample.value = runtime
+          }
+        } catch {}
+      }
 
       if (generation === runtimeGeneration) runtimeTimer = setTimeout(tick, POLL_INTERVAL)
     }
@@ -740,6 +776,7 @@ const resetSession = () => {
   session.flowsFetchedAt = 0
   probeStamps.length = 0
   nameById.clear()
+  runtimeRequestSeq += 1
   runtimeSample.value = undefined
   daeGroupDetails.value = []
   daeNodeList.value = []

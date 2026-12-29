@@ -4,7 +4,6 @@ import {
   createDaeProviderAPI,
   deleteDaeNodeAPI,
   deleteDaeProviderAPI,
-  fetchDaeRuntimeAPI,
   patchDaeGroupConfigAPI,
   resumeDaeAPI,
   suspendDaeAPI,
@@ -17,6 +16,7 @@ import {
   daeGroupDetails,
   daeNodeList,
   daeProviderList,
+  fetchRuntime,
   runtimeSample,
 } from './driver/dae'
 import { fetchProxies } from './proxies'
@@ -56,11 +56,7 @@ export const daeRuntime = runtimeSample
 
 export const subscribeDaeRuntime = acquireRuntime
 
-export const fetchDaeRuntime = async () => {
-  daeRuntime.value = await fetchDaeRuntimeAPI()
-
-  return daeRuntime.value
-}
+export const fetchDaeRuntime = fetchRuntime
 
 const withProxiesRefresh = async <T>(request: Promise<T>) => {
   const result = await request
