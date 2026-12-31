@@ -381,7 +381,11 @@ export const probeDaeChannel = async (
   const timeoutId = setTimeout(() => controller.abort(), timeout)
   const onAbort = () => controller.abort()
 
-  signal?.addEventListener('abort', onAbort, { once: true })
+  if (signal?.aborted) {
+    controller.abort()
+  } else {
+    signal?.addEventListener('abort', onAbort, { once: true })
+  }
 
   const startAt = Date.now()
   const latency = () => Date.now() - startAt
@@ -406,7 +410,9 @@ export const probeDaeChannel = async (
     let token = backend.password
 
     if (passwordMode) {
-      token = authenticate ? await ensureDaeSession(backend, true, true) : daeBearer(backend)
+      token = authenticate
+        ? await ensureDaeSession(backend, true, true, controller.signal)
+        : daeBearer(backend)
 
       if (!token) return await probePasswordMode()
     }
