@@ -7,7 +7,7 @@ import { fetchDaeRuntime } from './dae'
 import { driver, type Driver } from './driver'
 import { initLogs, stopLogs } from './logs'
 import { initSatistic, stopSatistic } from './overview'
-import { fetchProxies } from './proxies'
+import { fetchProxies, resetProxies } from './proxies'
 import { fetchRules } from './rules'
 import { initTailscaleSession } from './singbox-tailscale'
 import { cancelActiveProbe, probeActiveBackend } from './version'
@@ -56,6 +56,7 @@ export const startBackendSession = async () => {
   stopLogs()
   stopSatistic()
   stopEvents()
+  resetProxies()
   activeDriver?.reset?.()
   activeDriver = activeBackend.value ? driver() : undefined
   activeDriver?.reset?.()
@@ -91,6 +92,7 @@ export const stopBackendSession = () => {
   stopLogs()
   stopSatistic()
   stopEvents()
+  resetProxies()
   activeDriver?.reset?.()
   activeDriver = undefined
 }
