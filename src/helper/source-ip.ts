@@ -25,7 +25,9 @@ const preprocessSourceIPList = () => {
     }
 
     if (key.startsWith('/')) {
-      sourceIPRegexList.push({ regex: new RegExp(key.slice(1), 'i'), label })
+      try {
+        sourceIPRegexList.push({ regex: new RegExp(key.slice(1), 'i'), label })
+      } catch {}
       continue
     }
 
