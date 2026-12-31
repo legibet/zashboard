@@ -262,16 +262,49 @@ const handlerClickResetSettings = () => {
 }
 
 const handlerJsonUpload = () => {
+  const file = inputRef.value?.files?.[0]
+  if (!file) return
+
+  const resetInput = () => {
+    if (inputRef.value) {
+      inputRef.value.value = ''
+    }
+  }
+
+  const showImportError = () => {
+    showNotification({
+      key: 'importing',
+      content: 'importFileFailed',
+      type: 'alert-error',
+    })
+  }
+
   showNotification({
     content: 'importing',
   })
-  const file = inputRef.value?.files?.[0]
-  if (!file) return
+
   const reader = new FileReader()
-  reader.onload = async () => {
-    const settings = JSON.parse(reader.result as string)
-    applyDashboardSettingsToStorage(settings)
+  reader.onload = () => {
+    resetInput()
+    let settings: unknown
+    try {
+      settings = JSON.parse(reader.result as string)
+    } catch {
+      showImportError()
+      return
+    }
+
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      showImportError()
+      return
+    }
+
+    applyDashboardSettingsToStorage(settings as Record<string, unknown>)
     location.reload()
+  }
+  reader.onerror = () => {
+    resetInput()
+    showImportError()
   }
   reader.readAsText(file)
 }

@@ -366,6 +366,7 @@ const zh: LANG_MESSAGE = {
   importFromBackendTip:
     '默认的 ./zashboard-settings.json 位于 ui 文件夹下，导入前请确保 ui 文件夹下存在该设置文件。',
   importFailed: '导入失败，请检查 URL {url}',
+  importFileFailed: '导入失败，请检查 JSON 文件',
   autoImportFromUrl: '自动从 URL 导入设置',
   autoImportFromUrlTip:
     '启用后，每次打开 zashboard 时会自动从 URL 导入设置并计算 hash，如果 hash 与上次导入的不同，则重新导入并刷新页面。',

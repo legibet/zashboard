@@ -377,6 +377,7 @@ const en = {
   importFromBackendTip:
     'The default ./zashboard-settings.json is located in the ui folder. Please make sure the settings file exists there before importing.',
   importFailed: 'Import failed, please check the URL {url}',
+  importFileFailed: 'Import failed, please check the JSON file',
   autoImportFromUrl: 'Auto-import settings from URL',
   autoImportFromUrlTip:
     'When enabled, settings will be automatically imported from the URL each time zashboard is opened. If the hash differs from the last imported one, settings will be re-imported and the page will be refreshed.',
