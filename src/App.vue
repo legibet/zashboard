@@ -106,7 +106,11 @@ autoSwitchToURLBackendIfExists()
 
 onMounted(async () => {
   if (autoImportSettings.value) {
-    await importSettingsFromUrl()
+    try {
+      await importSettingsFromUrl()
+    } catch (e) {
+      console.error('Failed to auto-import settings on app load:', e)
+    }
   }
 
   if (autoSyncSettings.value) {
