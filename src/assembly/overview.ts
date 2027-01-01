@@ -38,6 +38,7 @@ export const downloadSpeedHistory = ref(makeInitValue())
 export const uploadSpeedHistory = ref(makeInitValue())
 
 let cancel: (() => void) | undefined
+let statisticGeneration = 0
 
 const toHistoryPoints = (samples: { at: number; value: number }[]): HistoryPoint[] =>
   samples
@@ -50,16 +51,22 @@ const seedHistory = async () => {
 
   if (!history || !can('metricsHistory')) return
 
+  const generation = statisticGeneration
+
   try {
     const samples = await history()
+
+    if (generation !== statisticGeneration) return
+
     const download = toHistoryPoints(samples.download)
+    const upload = toHistoryPoints(samples.upload)
+    const memoryPoints = toHistoryPoints(samples.memory)
+    const connections = toHistoryPoints(samples.connections)
 
-    if (!download.length) return
-
-    downloadSpeedHistory.value = download
-    uploadSpeedHistory.value = toHistoryPoints(samples.upload)
-    memoryHistory.value = toHistoryPoints(samples.memory)
-    connectionsHistory.value = toHistoryPoints(samples.connections)
+    if (download.length) downloadSpeedHistory.value = download
+    if (upload.length) uploadSpeedHistory.value = upload
+    if (memoryPoints.length) memoryHistory.value = memoryPoints
+    if (connections.length) connectionsHistory.value = connections
   } catch {}
 }
 
@@ -132,6 +139,7 @@ export const initSatistic = () => {
 }
 
 export const stopSatistic = () => {
+  statisticGeneration += 1
   cancel?.()
   cancel = undefined
   memory.value = 0
@@ -148,18 +156,38 @@ export const honkStats = shallowRef<HonkStats>()
 const POLL_INTERVAL = 5000
 
 let timer: ReturnType<typeof setInterval> | undefined
+let honkStatsGeneration = 0
 
 export const fetchHonkStats = async () => {
+  const generation = ++honkStatsGeneration
+
   if (!can('runtimeStats')) {
     honkStats.value = undefined
     return
   }
 
   try {
-    honkStats.value = await driver().metrics.fetchRuntimeStats()
+    const stats = await driver().metrics.fetchRuntimeStats()
+
+    if (generation !== honkStatsGeneration) return
+
+    honkStats.value = stats
   } catch {
+    if (generation !== honkStatsGeneration) return
+
     honkStats.value = undefined
   }
+}
+
+export const resetHonkStats = () => {
+  honkStatsGeneration += 1
+  honkStats.value = undefined
+}
+
+export const refreshHonkStats = () => {
+  if (!timer) return
+
+  fetchHonkStats()
 }
 
 export const startHonkStats = () => {
@@ -174,5 +202,5 @@ export const stopHonkStats = () => {
     clearInterval(timer)
     timer = undefined
   }
-  honkStats.value = undefined
+  resetHonkStats()
 }
