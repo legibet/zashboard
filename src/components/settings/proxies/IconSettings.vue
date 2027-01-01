@@ -13,7 +13,7 @@
       >
         <div
           class="bg-base-200 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md"
-          @click="fileInputRef?.click()"
+          @click="triggerUploadForNew"
         >
           <ProxyIcon
             v-if="newIconReflect.icon"
@@ -202,6 +202,11 @@ const handleDropOnItem = async (
   item.icon = await readFileAsIcon(file)
 }
 
+const triggerUploadForNew = () => {
+  uploadTargetItem = null
+  fileInputRef.value?.click()
+}
+
 const triggerUploadForItem = (item: { icon: string; name: string; uuid: string }) => {
   uploadTargetItem = item
   fileInputRef.value?.click()
@@ -209,19 +214,27 @@ const triggerUploadForItem = (item: { icon: string; name: string; uuid: string }
 
 const handleFileSelect = async (e: Event) => {
   const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-
-  const iconData = await readFileAsIcon(file)
-
-  if (uploadTargetItem) {
-    uploadTargetItem.icon = iconData
+  if (!file) {
     uploadTargetItem = null
-  } else {
-    newIconReflect.icon = iconData
+    return
   }
 
-  if (fileInputRef.value) {
-    fileInputRef.value.value = ''
+  const target = uploadTargetItem
+  try {
+    const iconData = await readFileAsIcon(file)
+
+    if (target) {
+      target.icon = iconData
+    } else {
+      newIconReflect.icon = iconData
+    }
+  } catch {
+    // Ignore non-image or unreadable files
+  } finally {
+    uploadTargetItem = null
+    if (fileInputRef.value) {
+      fileInputRef.value.value = ''
+    }
   }
 }
 
@@ -244,6 +257,7 @@ const removeIconReflect = (uuid: string) => {
 
 watch(dialogVisible, (visible, wasVisible) => {
   if (!visible && wasVisible) {
+    uploadTargetItem = null
     addIconReflect(false)
   }
 })
