@@ -12,6 +12,7 @@ import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { PROXY_SORT_TYPE, PROXY_TAB_TYPE, ROUTE_NAME, SETTINGS_MENU_KEY } from '@/constant'
 import { renderProxiesPageItems } from '@/helper/proxies'
 import { isProxyNodeSearchMode, toggleProxySearchMode } from '@/helper/proxy-search'
+import { notifyRequestError } from '@/helper/request-error'
 import { getMinCardWidth } from '@/helper/utils'
 import { proxiesFilter, proxiesTabShow } from '@/store/proxies'
 import { isProxyFolderModeActive } from '@/store/proxy-folders'
@@ -64,13 +65,27 @@ export default defineComponent({
       if (isUpgrading.value) return
       isUpgrading.value = true
       try {
-        await Promise.all(
-          proxyProviederList.value.map((provider) => updateProxyProvider(provider.name)),
+        const results = await Promise.allSettled(
+          proxyProviederList.value.map(async (provider) => {
+            await updateProxyProvider(provider.name)
+          }),
         )
-        await fetchProxies()
-        isUpgrading.value = false
-      } catch {
-        await fetchProxies()
+        const firstRejection = results.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected',
+        )
+
+        if (firstRejection) {
+          notifyRequestError(firstRejection.reason)
+        }
+
+        try {
+          await fetchProxies()
+        } catch (e) {
+          if (!firstRejection) {
+            notifyRequestError(e)
+          }
+        }
+      } finally {
         isUpgrading.value = false
       }
     }
