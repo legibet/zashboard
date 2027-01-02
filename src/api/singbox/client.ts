@@ -19,12 +19,16 @@ const authInterceptor = (secret: string): Interceptor => {
   }
 }
 
-const unauthorizedInterceptor: Interceptor = (next) => async (request) => {
-  try {
-    return await next(request)
-  } catch (e) {
-    if (e instanceof ConnectError && e.code === Code.Unauthenticated) requestBackendCredentials()
-    throw e
+const unauthorizedInterceptor = (backendUuid: string): Interceptor => {
+  return (next) => async (request) => {
+    try {
+      return await next(request)
+    } catch (e) {
+      if (e instanceof ConnectError && e.code === Code.Unauthenticated) {
+        requestBackendCredentials(backendUuid)
+      }
+      throw e
+    }
   }
 }
 
@@ -53,7 +57,9 @@ export const getSingboxClient = (): Client<typeof StartedService> => {
 
   current = {
     key,
-    client: createSingboxRpcClient(baseUrl, backend.password, [unauthorizedInterceptor]),
+    client: createSingboxRpcClient(baseUrl, backend.password, [
+      unauthorizedInterceptor(backend.uuid),
+    ]),
   }
   return current.client
 }

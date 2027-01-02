@@ -54,13 +54,14 @@ export const closeBackendManager = () => {
 }
 
 // The active backend rejected its credentials: open it for editing, unless it already is.
-export const requestBackendCredentials = () => {
-  const uuid = activeUuid.value
+export const requestBackendCredentials = (backendUuid: string) => {
+  if (!backendUuid || activeUuid.value !== backendUuid) return
+
   const view = backendManagerView.value
 
-  if (!uuid || (view?.mode === 'edit' && view.uuid === uuid)) return
+  if (view?.mode === 'edit' && view.uuid === backendUuid) return
 
-  openBackendManager({ mode: 'edit', uuid })
+  openBackendManager({ mode: 'edit', uuid: backendUuid })
   nextTick(() => {
     showNotification({ content: 'unauthorizedTip' })
   })
