@@ -105,12 +105,15 @@ export const runStream = <T>(
   onMessage: (msg: T) => void,
   onError?: (err: unknown) => void,
 ): StreamHandle => {
+  const originUuid = activeBackend.value?.uuid ?? ''
   let controller: AbortController | null = null
   let closed = false
   let attempt = 0
 
+  const isStale = () => !originUuid || activeBackend.value?.uuid !== originUuid
+
   const loop = async () => {
-    while (!closed) {
+    while (!closed && !isStale()) {
       controller = new AbortController()
       try {
         for await (const msg of factory(controller.signal)) {
@@ -122,11 +125,12 @@ export const runStream = <T>(
         if (closed) return
         onError?.(err)
         if (err instanceof ConnectError && PERMANENT_CODES.includes(err.code)) {
-          if (err.code === Code.Unauthenticated) requestBackendCredentials()
+          if (err.code === Code.Unauthenticated) requestBackendCredentials(originUuid)
           return
         }
+        if (isStale()) return
       }
-      if (closed) return
+      if (closed || isStale()) return
       const delay = Math.min(1000 * 2 ** attempt, 15000)
       attempt += 1
       await new Promise((resolve) => setTimeout(resolve, delay))

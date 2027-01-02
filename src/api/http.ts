@@ -6,6 +6,7 @@ import { daeBearer, dropDaeSession, ensureDaeSession, isDaePasswordMode } from '
 declare module 'axios' {
   interface AxiosRequestConfig {
     daeReauth?: boolean
+    backendUuid?: string
   }
 }
 
@@ -13,6 +14,7 @@ axios.interceptors.request.use(async (config) => {
   const backend = activeBackend.value
 
   if (backend) {
+    config.backendUuid = backend.uuid
     config.baseURL = getUrlFromBackend(backend)
 
     const token = isDaePasswordMode(backend)
@@ -37,14 +39,13 @@ axios.interceptors.response.use(
   ) => {
     const backend = activeBackend.value
     const config = error.config
+    const originUuid = config?.backendUuid
 
-    if (
-      error.status === 401 &&
-      backend &&
-      isDaePasswordMode(backend) &&
-      config &&
-      !config.daeReauth
-    ) {
+    if (error.status !== 401 || !config || !originUuid || !backend || backend.uuid !== originUuid) {
+      return Promise.reject(error)
+    }
+
+    if (isDaePasswordMode(backend) && !config.daeReauth) {
       const current = daeBearer(backend)
 
       if (!current || config.headers?.Authorization === `Bearer ${current}`) {
@@ -54,13 +55,17 @@ axios.interceptors.response.use(
       try {
         await ensureDaeSession(backend)
 
+        if (activeBackend.value?.uuid !== originUuid) {
+          return Promise.reject(error)
+        }
+
         return await axios.request({ ...config, daeReauth: true })
       } catch (retryError) {
         if (axios.isAxiosError(retryError)) throw retryError
       }
     }
 
-    if (error.status === 401) requestBackendCredentials()
+    requestBackendCredentials(originUuid)
 
     return Promise.reject(error)
   },
