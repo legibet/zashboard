@@ -53,8 +53,12 @@ export const fetchDaeDiscovery = async (backend: Endpoint, signal?: AbortSignal)
   return (await res.json()) as DaeDiscovery
 }
 
-const openSession = async (backend: Endpoint, allowSetup: boolean) => {
-  const discovery = await fetchDaeDiscovery(backend)
+export const openDaeSession = async (
+  backend: Endpoint,
+  allowSetup = false,
+  signal?: AbortSignal,
+) => {
+  const discovery = await fetchDaeDiscovery(backend, signal)
 
   if (discovery.auth.mode !== 'password') {
     throw new DaeAuthError('token_mode', 0, 'dae: backend is not in password mode')
@@ -69,6 +73,7 @@ const openSession = async (backend: Endpoint, allowSetup: boolean) => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: backend.username, password: backend.password }),
+    signal,
   })
 
   if (!res.ok) throw await readError(res)
@@ -80,11 +85,7 @@ const openSession = async (backend: Endpoint, allowSetup: boolean) => {
   return session.token
 }
 
-export const ensureDaeSession = (
-  backend: Endpoint,
-  force = false,
-  allowSetup = false,
-): Promise<string> => {
+export const ensureDaeSession = (backend: Endpoint): Promise<string> => {
   if (!isDaePasswordMode(backend)) return Promise.resolve(backend.password)
 
   const key = sessionKey(backend)
@@ -92,11 +93,11 @@ export const ensureDaeSession = (
 
   if (running) return running
 
-  const token = force ? '' : liveToken(backend)
+  const token = liveToken(backend)
 
   if (token) return Promise.resolve(token)
 
-  const task = openSession(backend, allowSetup).finally(() => pending.delete(key))
+  const task = openDaeSession(backend).finally(() => pending.delete(key))
 
   pending.set(key, task)
 
