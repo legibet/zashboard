@@ -2,7 +2,8 @@ import { can } from '@/assembly/backend'
 import { fetchRules, ruleProviderList, rules, updateRuleProvider } from '@/assembly/rules'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { LIST_DISPLAY_STYLE, RULE_TAB_TYPE } from '@/constant'
-import { showNotification } from '@/helper/notification'
+import { dismissNotification, showNotification } from '@/helper/notification'
+import { notifyRequestError } from '@/helper/request-error'
 import { rulesFilter, rulesTabShow } from '@/store/rules'
 import {
   disconnectOnRuleDisable,
@@ -35,31 +36,46 @@ export default defineComponent({
       if (isUpgrading.value) return
       isUpgrading.value = true
       try {
+        const providers = ruleProviderList.value
+        const total = providers.length
         let updateCount = 0
 
-        await Promise.all(
-          ruleProviderList.value.map((provider) =>
-            updateRuleProvider(provider.name).then(() => {
-              updateCount++
+        const results = await Promise.allSettled(
+          providers.map(async (provider) => {
+            await updateRuleProvider(provider.name)
+            updateCount++
 
-              const isFinished = updateCount === ruleProviderList.value.length
+            const isFinished = updateCount === total
 
-              showNotification({
-                key: 'updateFinishedTip',
-                content: 'updateFinishedTip',
-                params: {
-                  number: `${updateCount}/${ruleProviderList.value.length}`,
-                },
-                type: isFinished ? 'alert-success' : 'alert-info',
-                timeout: isFinished ? 2000 : 0,
-              })
-            }),
-          ),
+            showNotification({
+              key: 'updateFinishedTip',
+              content: 'updateFinishedTip',
+              params: {
+                number: `${updateCount}/${total}`,
+              },
+              type: isFinished ? 'alert-success' : 'alert-info',
+              timeout: isFinished ? 2000 : 0,
+            })
+          }),
         )
-        await fetchRules()
-        isUpgrading.value = false
-      } catch {
-        await fetchRules()
+
+        const firstRejection = results.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected',
+        )
+
+        if (firstRejection) {
+          dismissNotification('updateFinishedTip')
+          notifyRequestError(firstRejection.reason)
+        }
+
+        try {
+          await fetchRules()
+        } catch (e) {
+          if (!firstRejection) {
+            notifyRequestError(e)
+          }
+        }
+      } finally {
         isUpgrading.value = false
       }
     }
