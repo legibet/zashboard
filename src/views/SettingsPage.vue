@@ -408,9 +408,16 @@ const openSetting = async (category: SETTINGS_MENU_KEY, settingKey: string) => {
 }
 
 const refreshPages = async () => {
-  const registrations = await navigator.serviceWorker.getRegistrations()
-  for (const registration of registrations) registration.unregister()
-  window.location.reload()
+  try {
+    if (navigator.serviceWorker) {
+      const registrations = await navigator.serviceWorker.getRegistrations()
+      await Promise.allSettled(registrations.map((r) => r.unregister()))
+    }
+  } catch {
+    // ignore
+  } finally {
+    window.location.reload()
+  }
 }
 
 watch(
