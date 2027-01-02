@@ -3,20 +3,12 @@ import { getUrlFromBackend } from '@/helper/utils'
 import type { Backend, DaeAuthSession, DaeDiscovery } from '@/types'
 
 type Endpoint = Omit<Backend, 'uuid'>
-type PendingSession = {
-  promise: Promise<string>
-  controller: AbortController
-  waiters: number
-}
 
 const V1 = '/api/v1'
 const EXPIRY_MARGIN = 30000
 
 const sessions = useStorage<Record<string, DaeAuthSession>>('setup/dae-sessions', {})
-const pending = new Map<string, PendingSession>()
-
-const abortError = (signal: AbortSignal) =>
-  signal.reason ?? new DOMException('Aborted', 'AbortError')
+const pending = new Map<string, Promise<string>>()
 
 export class DaeAuthError extends Error {
   constructor(
@@ -61,7 +53,11 @@ export const fetchDaeDiscovery = async (backend: Endpoint, signal?: AbortSignal)
   return (await res.json()) as DaeDiscovery
 }
 
-const openSession = async (backend: Endpoint, allowSetup: boolean, signal?: AbortSignal) => {
+export const openDaeSession = async (
+  backend: Endpoint,
+  allowSetup = false,
+  signal?: AbortSignal,
+) => {
   const discovery = await fetchDaeDiscovery(backend, signal)
 
   if (discovery.auth.mode !== 'password') {
@@ -89,77 +85,23 @@ const openSession = async (backend: Endpoint, allowSetup: boolean, signal?: Abor
   return session.token
 }
 
-export const ensureDaeSession = (
-  backend: Endpoint,
-  force = false,
-  allowSetup = false,
-  signal?: AbortSignal,
-): Promise<string> => {
-  if (signal?.aborted) return Promise.reject(abortError(signal))
+export const ensureDaeSession = (backend: Endpoint): Promise<string> => {
   if (!isDaePasswordMode(backend)) return Promise.resolve(backend.password)
 
   const key = sessionKey(backend)
-  let entry = pending.get(key)
+  const running = pending.get(key)
 
-  if (!entry) {
-    const token = force ? '' : liveToken(backend)
+  if (running) return running
 
-    if (token) return Promise.resolve(token)
+  const token = liveToken(backend)
 
-    const controller = new AbortController()
-    const created: PendingSession = {
-      controller,
-      waiters: 0,
-      promise: openSession(backend, allowSetup, controller.signal).finally(() => {
-        if (pending.get(key) === created) pending.delete(key)
-      }),
-    }
+  if (token) return Promise.resolve(token)
 
-    pending.set(key, created)
-    entry = created
-  }
+  const task = openDaeSession(backend).finally(() => pending.delete(key))
 
-  const active = entry
+  pending.set(key, task)
 
-  active.waiters += 1
-
-  if (!signal) {
-    return active.promise.finally(() => {
-      active.waiters -= 1
-    })
-  }
-
-  return new Promise<string>((resolve, reject) => {
-    let settled = false
-
-    const detach = () => {
-      if (settled) return false
-      settled = true
-      active.waiters -= 1
-      signal.removeEventListener('abort', onAbort)
-      return true
-    }
-
-    const onAbort = () => {
-      if (!detach()) return
-      if (active.waiters === 0) {
-        if (pending.get(key) === active) pending.delete(key)
-        active.controller.abort()
-      }
-      reject(abortError(signal))
-    }
-
-    signal.addEventListener('abort', onAbort, { once: true })
-
-    active.promise.then(
-      (token) => {
-        if (detach()) resolve(token)
-      },
-      (err) => {
-        if (detach()) reject(err)
-      },
-    )
-  })
+  return task
 }
 
 export const dropDaeSession = (backend: Endpoint) => {

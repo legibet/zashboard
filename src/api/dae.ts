@@ -50,9 +50,9 @@ import {
   daeAuthHeaders,
   daeBearer,
   dropDaeSession,
-  ensureDaeSession,
   fetchDaeDiscovery,
   isDaePasswordMode,
+  openDaeSession,
 } from './dae-auth'
 import './http'
 
@@ -411,7 +411,7 @@ export const probeDaeChannel = async (
 
     if (passwordMode) {
       token = authenticate
-        ? await ensureDaeSession(backend, true, true, controller.signal)
+        ? await openDaeSession(backend, true, controller.signal)
         : daeBearer(backend)
 
       if (!token) return await probePasswordMode()
