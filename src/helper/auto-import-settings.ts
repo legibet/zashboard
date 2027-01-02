@@ -119,30 +119,42 @@ export const importSettingsFromUrl = async ({
   force?: boolean
   confirm?: boolean
 } = {}) => {
-  const res = await fetch(importSettingsUrl.value)
-  const errorHandler = () => {
+  const errorHandler = (url = importSettingsUrl.value) => {
     showNotification({
       content: 'importFailed',
-      params: { url: res.url },
+      params: { url },
       type: 'alert-error',
     })
   }
-  if (!res.ok) {
-    errorHandler()
-    return false
-  }
-  let settings: Record<string, unknown> = {}
+
+  let res: Response
   try {
-    settings = await res.json()
+    res = await fetch(importSettingsUrl.value)
   } catch {
     errorHandler()
     return false
   }
 
-  if (!settings) {
-    errorHandler()
+  const url = res.url || importSettingsUrl.value
+  if (!res.ok) {
+    errorHandler(url)
     return false
   }
+
+  let parsed: unknown
+  try {
+    parsed = await res.json()
+  } catch {
+    errorHandler(url)
+    return false
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    errorHandler(url)
+    return false
+  }
+
+  const settings = parsed as Record<string, unknown>
 
   const newHash = await calculateSettingsHash(settings)
 
