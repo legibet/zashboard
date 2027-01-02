@@ -11,6 +11,14 @@ export const proxyMap = ref<Record<string, Proxy>>({})
 export const IPv6Map = useStorage<Record<string, boolean>>('cache/ipv6-map', {})
 export const proxyProviederList = ref<ProxyProvider[]>([])
 
+let proxySession = 0
+
+export const getProxySession = () => proxySession
+export const isCurrentProxySession = (session: number) => session === proxySession
+export const nextProxySession = () => {
+  proxySession += 1
+}
+
 export type LatencyMap = Map<string, number>
 
 export const speedtestUrlWithDefault = computed(() => {

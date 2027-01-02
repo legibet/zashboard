@@ -2,25 +2,21 @@ import { can } from '@/assembly/backend'
 import { driver } from '@/assembly/driver'
 import { IPV6_TEST_URL, NOT_CONNECTED, PROXY_TYPE, SPEEDTEST_MODE } from '@/constant'
 import { isProxyGroup } from '@/helper'
-import { showNotification } from '@/helper/notification'
+import { dismissNotification, showNotification } from '@/helper/notification'
 import { notifyRequestError } from '@/helper/request-error'
 import { i18n } from '@/i18n'
 import { independentLatencyTest, IPv6test, speedtestMode, speedtestTimeout } from '@/store/settings'
 import pLimit from 'p-limit'
 import { fetchProxies } from './actions'
 import {
-  getProxySessionGeneration,
-  isCurrentProxySession,
-  trackLatencyTip,
-  untrackLatencyTip,
-} from './session'
-import {
   getHistoryByName,
   getLatencyByName,
   getNowProxyNodeName,
   getProviderNameByProxy,
+  getProxySession,
   getTestUrl,
   IPv6Map,
+  isCurrentProxySession,
   isLatencyTestable,
   proxyGroupList,
   proxyMap,
@@ -41,27 +37,25 @@ const latencyTestForSingle = async (
   proxyName: string,
   url: string,
   timeout: number,
-  generation: number,
+  session: number,
 ) => {
-  if (!isCurrentProxySession(generation)) return undefined
-
   const now = getNowProxyNodeName(proxyName)
 
   if (IPv6test.value && can('ipv6Test')) {
     try {
       const ipv6Delay = await testNodeLatency(now, IPV6_TEST_URL, 2000)
 
-      if (!isCurrentProxySession(generation)) return undefined
+      if (!isCurrentProxySession(session)) return undefined
 
       IPv6Map.value[now] = ipv6Delay > NOT_CONNECTED
     } catch {
-      if (!isCurrentProxySession(generation)) return undefined
+      if (!isCurrentProxySession(session)) return undefined
 
       IPv6Map.value[now] = false
     }
   }
 
-  if (!isCurrentProxySession(generation)) return undefined
+  if (!isCurrentProxySession(session)) return undefined
 
   return await testNodeLatency(independentLatencyTest.value ? proxyName : now, url, timeout)
 }
@@ -81,12 +75,12 @@ export const proxyLatencyTest = async (
 ) => {
   if (!can('latencyTest')) return
 
-  const generation = getProxySessionGeneration()
+  const session = getProxySession()
 
   try {
-    await latencyTestForSingle(proxyName, url, timeout, generation)
+    await latencyTestForSingle(proxyName, url, timeout, session)
   } catch {
-    if (!isCurrentProxySession(generation)) return
+    if (!isCurrentProxySession(session)) return
 
     showNotification({
       content: 'testFailedTip',
@@ -96,7 +90,7 @@ export const proxyLatencyTest = async (
       type: 'alert-error',
     })
   } finally {
-    if (isCurrentProxySession(generation)) {
+    if (isCurrentProxySession(session)) {
       await fetchProxies()
     }
   }
@@ -114,18 +108,24 @@ const setHistory = (proxyName: string, delay: number, groupName?: string) => {
 }
 
 const TIP_KEY = 'testLatencyOneByOneWithTip'
+const activeLatencyTips = new Set<string>()
 const limiter = pLimit(5)
 const progressiveLimiter = pLimit(10)
+
+export const dismissLatencyTips = () => {
+  for (const key of activeLatencyTips) {
+    dismissNotification(key)
+  }
+  activeLatencyTips.clear()
+}
 
 const testLatencyOneByOneWithTip = async (
   tipName: string,
   nodes: string[],
   url = speedtestUrlWithDefault.value,
   groupName?: string,
-  generation = getProxySessionGeneration(),
 ) => {
-  if (!isCurrentProxySession(generation)) return
-
+  const session = getProxySession()
   const total = nodes.length
   const progressive = can('progressiveGroupTest')
   const runLimit = progressive ? progressiveLimiter : limiter
@@ -138,23 +138,23 @@ const testLatencyOneByOneWithTip = async (
   await Promise.allSettled(
     nodes.map((name) =>
       runLimit(async () => {
-        if (!isCurrentProxySession(generation)) return
+        if (!isCurrentProxySession(session)) return
 
         try {
-          const delay = await latencyTestForSingle(name, url, timeout, generation)
+          const delay = await latencyTestForSingle(name, url, timeout, session)
 
-          if (!isCurrentProxySession(generation) || delay === undefined) return
+          if (!isCurrentProxySession(session) || delay === undefined) return
 
           setHistory(name, delay, groupName)
         } catch {
-          if (!isCurrentProxySession(generation)) return
+          if (!isCurrentProxySession(session)) return
 
           testFailed++
           setHistory(name, NOT_CONNECTED, groupName)
         } finally {
-          if (isCurrentProxySession(generation)) {
+          if (isCurrentProxySession(session)) {
             testDone++
-            trackLatencyTip(tipKey)
+            activeLatencyTips.add(tipKey)
             showNotification({
               content: 'testFinishedTip',
               key: tipKey,
@@ -172,13 +172,13 @@ const testLatencyOneByOneWithTip = async (
     ),
   )
 
-  if (!isCurrentProxySession(generation)) return
+  if (!isCurrentProxySession(session)) return
 
   await fetchProxies().catch(() => {})
 
-  if (!isCurrentProxySession(generation)) return
+  if (!isCurrentProxySession(session)) return
 
-  untrackLatencyTip(tipKey)
+  activeLatencyTips.delete(tipKey)
   showNotification({
     content: 'testFinishedResultTip',
     key: tipKey,
@@ -196,7 +196,7 @@ const testLatencyOneByOneWithTip = async (
 export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
   if (!can('latencyTest')) return
 
-  const generation = getProxySessionGeneration()
+  const session = getProxySession()
   const proxyNode = proxyMap.value[proxyGroupName]
 
   if (!proxyNode) return
@@ -205,9 +205,9 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
   const url = getTestUrl(proxyGroupName)
 
   if (can('progressiveGroupTest')) {
-    await testLatencyOneByOneWithTip(proxyGroupName, all, url, proxyGroupName, generation)
+    await testLatencyOneByOneWithTip(proxyGroupName, all, url, proxyGroupName)
 
-    if (!isCurrentProxySession(generation)) return
+    if (!isCurrentProxySession(session)) return
 
     if (proxyNode.type.toLowerCase() === PROXY_TYPE.URLTest) {
       await driver()
@@ -229,7 +229,7 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
         .proxies.clearFixed(proxyGroupName)
         .catch(() => {})
     }
-    return testLatencyOneByOneWithTip(proxyGroupName, all, url, proxyGroupName, generation)
+    return testLatencyOneByOneWithTip(proxyGroupName, all, url, proxyGroupName)
   }
 
   const timeout = Math.max(5000, speedtestTimeout.value)
@@ -242,7 +242,7 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
         timeout,
       )
 
-      if (!isCurrentProxySession(generation)) return
+      if (!isCurrentProxySession(session)) return
 
       // dae reports the leaf nodes, the others the group's direct members.
       all?.forEach((name) => {
@@ -251,7 +251,7 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
         IPv6Map.value[now] = (ipv6LatencyResult[name] ?? ipv6LatencyResult[now]) > NOT_CONNECTED
       })
     } catch {
-      if (!isCurrentProxySession(generation)) return
+      if (!isCurrentProxySession(session)) return
 
       all?.forEach((name) => {
         IPv6Map.value[getNowProxyNodeName(name)] = false
@@ -259,22 +259,20 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
     }
   }
 
-  if (!isCurrentProxySession(generation)) return
-
   try {
     await driver().proxies.testGroup(proxyGroupName, url, timeout)
   } catch (e) {
-    if (!isCurrentProxySession(generation)) return
+    if (!isCurrentProxySession(session)) return
 
     notifyRequestError(e)
     return
   } finally {
-    if (isCurrentProxySession(generation)) {
+    if (isCurrentProxySession(session)) {
       await fetchProxies()
     }
   }
 
-  if (!isCurrentProxySession(generation)) return
+  if (!isCurrentProxySession(session)) return
 
   const total = all.length
   const testFailed = all.filter(
@@ -298,22 +296,16 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
 export const allProxiesLatencyTest = async () => {
   if (!can('latencyTest')) return
 
-  const generation = getProxySessionGeneration()
+  const session = getProxySession()
 
   if (can('progressiveGroupTest')) {
     const proxyNode = Object.keys(proxyMap.value).filter(
       (proxy) => !isProxyGroup(proxy) && isLatencyTestable(proxy),
     )
 
-    await testLatencyOneByOneWithTip(
-      i18n.global.t('all'),
-      proxyNode,
-      undefined,
-      undefined,
-      generation,
-    )
+    await testLatencyOneByOneWithTip(i18n.global.t('all'), proxyNode)
 
-    if (!isCurrentProxySession(generation)) return
+    if (!isCurrentProxySession(session)) return
 
     await Promise.allSettled(
       proxyGroupList.value
@@ -331,7 +323,7 @@ export const allProxiesLatencyTest = async () => {
     return await Promise.all(
       proxyGroupList.value.map((proxyGroupName) =>
         limit(async () => {
-          if (!isCurrentProxySession(generation)) return
+          if (!isCurrentProxySession(session)) return
 
           await proxyGroupLatencyTest(proxyGroupName)
         }),
@@ -343,11 +335,5 @@ export const allProxiesLatencyTest = async () => {
     (proxy) => !isProxyGroup(proxy) && isLatencyTestable(proxy),
   )
 
-  return testLatencyOneByOneWithTip(
-    i18n.global.t('all'),
-    proxyNode,
-    undefined,
-    undefined,
-    generation,
-  )
+  return testLatencyOneByOneWithTip(i18n.global.t('all'), proxyNode)
 }

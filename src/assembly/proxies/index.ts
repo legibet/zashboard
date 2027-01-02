@@ -1,6 +1,6 @@
-import { advanceProxySession } from './session'
+import { dismissLatencyTips } from './latency'
 import { smartOrderMap, smartWeightsMap } from './smart'
-import { proxyGroupList, proxyMap, proxyProviederList } from './state'
+import { nextProxySession, proxyGroupList, proxyMap, proxyProviederList } from './state'
 
 export * from './actions'
 export * from './latency'
@@ -8,7 +8,8 @@ export * from './smart'
 export * from './state'
 
 export const resetProxies = () => {
-  advanceProxySession()
+  nextProxySession()
+  dismissLatencyTips()
   proxyMap.value = {}
   proxyGroupList.value = []
   proxyProviederList.value = []
