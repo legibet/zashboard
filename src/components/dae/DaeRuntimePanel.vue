@@ -378,15 +378,22 @@ const load = async () => {
 const DATAPATH_INTERVAL = 5000
 
 let datapathTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
 
 const pollDatapath = async () => {
+  if (disposed) return
+
   if (can('datapath')) {
     try {
-      datapath.value = await fetchDaeDatapath()
+      const next = await fetchDaeDatapath()
+
+      if (!disposed) datapath.value = next
     } catch {}
   }
 
-  datapathTimer = setTimeout(pollDatapath, DATAPATH_INTERVAL)
+  if (!disposed) {
+    datapathTimer = setTimeout(pollDatapath, DATAPATH_INTERVAL)
+  }
 }
 
 const buildPatch = () => {
@@ -472,6 +479,7 @@ const toggleLifecycle = async () => {
 const releaseRuntime = subscribeDaeRuntime()
 
 onScopeDispose(() => {
+  disposed = true
   releaseRuntime()
   clearTimeout(datapathTimer)
 })
