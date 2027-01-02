@@ -149,7 +149,7 @@ import { getRequestErrorMessage } from '@/helper/request-error'
 import { fromNow } from '@/helper/utils'
 import type { DaeDnsCacheList, DaeDnsCacheEntry, DaeDnsLogRecord, DaeDnsRuleList } from '@/types'
 import { TrashIcon } from '@heroicons/vue/24/outline'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{ view?: 'cache' | 'log' | 'rules' }>(), {
   view: 'cache',
@@ -173,6 +173,7 @@ const ruleLists = computed(() =>
 )
 const loading = ref(false)
 const errorMessage = ref('')
+let requestSeq = 0
 
 const filter = reactive({ name: '', type: '' })
 
@@ -183,59 +184,84 @@ const isEmpty = computed(() => {
   return !records.value.length
 })
 
-const run = async (action: () => Promise<void>) => {
-  if (loading.value) return
+const run = async (
+  action: (isLatest: () => boolean) => Promise<void>,
+  options?: { supersede?: boolean },
+) => {
+  if (!options?.supersede && loading.value) return
+
+  const seq = ++requestSeq
+  const isLatest = () => seq === requestSeq
 
   loading.value = true
   errorMessage.value = ''
 
   try {
-    await action()
+    await action(isLatest)
   } catch (e) {
-    errorMessage.value = getRequestErrorMessage(e)
+    if (isLatest()) errorMessage.value = getRequestErrorMessage(e)
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
 const reload = () =>
-  run(async () => {
-    const params = {
-      limit: PAGE_SIZE,
-      name: filter.name || undefined,
-      type: filter.type || undefined,
-    }
+  run(
+    async (isLatest) => {
+      const currentView = view.value
+      const params = {
+        limit: PAGE_SIZE,
+        name: filter.name || undefined,
+        type: filter.type || undefined,
+      }
 
-    if (view.value === 'rules') {
-      dnsRules.value = await fetchDaeDnsRules()
-      return
-    }
+      if (currentView === 'rules') {
+        const rules = await fetchDaeDnsRules()
 
-    if (view.value === 'cache') {
-      const list = await fetchDaeDnsCache(params)
+        if (isLatest()) dnsRules.value = rules
+        return
+      }
 
-      entries.value = list.entries
-      usage.value = list.usage
-      return
-    }
+      if (currentView === 'cache') {
+        const list = await fetchDaeDnsCache(params)
 
-    records.value = (await fetchDaeDnsLog(params)).records
-  })
+        if (!isLatest()) return
+
+        entries.value = list.entries
+        usage.value = list.usage
+        return
+      }
+
+      const list = await fetchDaeDnsLog(params)
+
+      if (isLatest()) records.value = list.records
+    },
+    { supersede: true },
+  )
 
 const dropEntry = (entryId: string) =>
-  run(async () => {
+  run(async (isLatest) => {
     await deleteDaeDnsCacheEntry(entryId)
+    if (!isLatest()) return
+
     entries.value = entries.value.filter((entry) => entry.entry_id !== entryId)
   })
 
 const dropByName = () =>
-  run(async () => {
+  run(async (isLatest) => {
     await deleteDaeDnsCacheName(filter.name, filter.type || undefined)
+    if (!isLatest()) return
+
     const list = await fetchDaeDnsCache({ limit: PAGE_SIZE, name: filter.name || undefined })
+    if (!isLatest()) return
 
     entries.value = list.entries
     usage.value = list.usage
   })
+
+onBeforeUnmount(() => {
+  requestSeq += 1
+})
 
 watch(view, reload)
 
