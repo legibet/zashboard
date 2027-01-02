@@ -1,9 +1,12 @@
 import { driver } from '@/assembly/driver'
 import type { NodeRank } from '@/types'
 import { ref } from 'vue'
+import { getProxySession, isCurrentProxySession } from './state'
 
 export const smartWeightsMap = ref<Record<string, Record<string, string>>>({})
 export const smartOrderMap = ref<Record<string, Record<string, number>>>({})
+
+let smartWeightsSeq = 0
 
 const restructWeights = (proxyName: string, weights: NodeRank[]) => {
   const smartWeights: Record<string, string> = {}
@@ -19,6 +22,8 @@ const restructWeights = (proxyName: string, weights: NodeRank[]) => {
 }
 
 export const initSmartWeights = async () => {
+  const session = getProxySession()
+  const seq = ++smartWeightsSeq
   let smartWeights: Record<string, NodeRank[]> | null = null
 
   try {
@@ -26,6 +31,8 @@ export const initSmartWeights = async () => {
   } catch {
     smartWeights = null
   }
+
+  if (seq !== smartWeightsSeq || !isCurrentProxySession(session)) return
 
   smartWeightsMap.value = {}
   smartOrderMap.value = {}

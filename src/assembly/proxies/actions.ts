@@ -7,7 +7,14 @@ import { automaticDisconnection, iconReflectList, IPv6test } from '@/store/setti
 import type { Proxy } from '@/types'
 import { last } from 'lodash'
 import { initSmartWeights } from './smart'
-import { IPv6Map, proxyGroupList, proxyMap, proxyProviederList } from './state'
+import {
+  getProxySession,
+  IPv6Map,
+  isCurrentProxySession,
+  proxyGroupList,
+  proxyMap,
+  proxyProviederList,
+} from './state'
 
 const getIPv6FromExtra = (proxy: Proxy) => {
   const ipv6History = proxy.extra?.[IPV6_TEST_URL]?.history
@@ -15,16 +22,15 @@ const getIPv6FromExtra = (proxy: Proxy) => {
   return (last(ipv6History)?.delay ?? NOT_CONNECTED) > NOT_CONNECTED
 }
 
-let fetchTime = 0
+let fetchSeq = 0
 
 export const fetchProxies = async () => {
-  const nowTime = Date.now()
-
-  fetchTime = nowTime
+  const session = getProxySession()
+  const seq = ++fetchSeq
 
   const { proxies, providers } = await driver().proxies.fetch()
 
-  if (fetchTime !== nowTime) {
+  if (seq !== fetchSeq || !isCurrentProxySession(session)) {
     return
   }
 
@@ -86,10 +92,13 @@ export const fetchProxies = async () => {
 }
 
 export const handlerProxySelect = async (proxyGroupName: string, proxyName: string) => {
+  const session = getProxySession()
+
   try {
     const proxyGroup = proxyMap.value[proxyGroupName]
 
     if (
+      !proxyGroup ||
       proxyGroup.selectable === false ||
       proxyGroup.type.toLowerCase() === PROXY_TYPE.LoadBalance
     ) {
@@ -97,12 +106,24 @@ export const handlerProxySelect = async (proxyGroupName: string, proxyName: stri
     }
     if (proxyGroup.now === proxyName) {
       await fetchProxies()
+
+      if (!isCurrentProxySession(session)) return
+
       // The refresh replaces proxyMap, so the group read above is stale.
-      if (proxyMap.value[proxyGroupName]?.now === proxyName) return
+      const refreshedGroup = proxyMap.value[proxyGroupName]
+
+      if (!refreshedGroup || refreshedGroup.now === proxyName) return
     }
 
     await driver().proxies.select(proxyGroupName, proxyName)
-    proxyMap.value[proxyGroupName].now = proxyName
+
+    if (!isCurrentProxySession(session)) return
+
+    const currentGroup = proxyMap.value[proxyGroupName]
+
+    if (!currentGroup) return
+
+    currentGroup.now = proxyName
 
     if (automaticDisconnection.value) {
       activeConnections.value
@@ -111,6 +132,8 @@ export const handlerProxySelect = async (proxyGroupName: string, proxyName: stri
     }
     fetchProxies()
   } catch (e) {
+    if (!isCurrentProxySession(session)) return
+
     notifyRequestError(e)
   }
 }
